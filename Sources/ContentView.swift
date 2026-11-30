@@ -5,7 +5,7 @@ import UIKit
 
 /// A first test on a real iPhone: does the app install and run, and which of
 /// your own video files can Apple's player open?
-struct ContentView: View {
+struct PlayerTestView: View {
     @State private var pickingFile = false
     @State private var photo: PhotosPickerItem?
     @State private var player: AVPlayer?
@@ -28,7 +28,7 @@ struct ContentView: View {
                 card {
                     SectionHeading(title: "This device")
                     Text("\(UIDevice.current.systemName) \(UIDevice.current.systemVersion)")
-                    Text("Test app \(version). If you can read this, it was built, signed and installed.")
+                    Text("Version \(version). Apple's player opens MP4 and MOV files, but not MKV.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }

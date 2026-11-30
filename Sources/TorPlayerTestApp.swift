@@ -10,8 +10,9 @@ struct TorPlayerTestApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            RootView()
                 .preferredColorScheme(.dark)
+                .tint(Brand.violet)
         }
     }
 }

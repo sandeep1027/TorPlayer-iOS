@@ -1,0 +1,188 @@
+import SwiftUI
+import TorPlayerCore
+import UIKit
+
+struct SearchView: View {
+    @StateObject private var model = SearchModel()
+    @State private var chosen: TorrentResult?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Picker("Category", selection: $model.category) {
+                        ForEach(SearchCategory.allCases, id: \.self) { category in
+                            Text(category.group?.rawValue ?? "All").tag(category)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    Text(status)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .listRowBackground(Color.clear)
+
+                if let best = model.suggestion {
+                    Section {
+                        Button { chosen = best } label: { ResultRow(result: best) }
+                    } header: {
+                        SectionHeading(title: "Best match")
+                    }
+                    .listRowBackground(Brand.violet.opacity(0.25))
+                }
+
+                Section {
+                    ForEach(model.results) { result in
+                        Button { chosen = result } label: { ResultRow(result: result) }
+                    }
+                }
+                .listRowBackground(Brand.card)
+            }
+            .buttonStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(Brand.background.ignoresSafeArea())
+            .overlay {
+                if model.results.isEmpty {
+                    if model.loading {
+                        ProgressView("Searching…")
+                    } else {
+                        Text("No matches.")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .navigationTitle("Search")
+            .searchable(text: $model.query, prompt: "Films, shows, games")
+            .autocorrectionDisabled()
+            .textInputAutocapitalization(.never)
+            .onSubmit(of: .search) { model.search() }
+            .refreshable { await model.refresh() }
+            .toolbar {
+                Menu {
+                    Toggle("Alive only", isOn: $model.hideDead)
+                    Picker("Sort by", selection: $model.sort) {
+                        ForEach(sortCycle, id: \.self) { sort in
+                            Text(sortName(sort)).tag(sort)
+                        }
+                    }
+                } label: {
+                    Label("Filters", systemImage: "slider.horizontal.3")
+                }
+            }
+            .sheet(item: $chosen) { ResultDetail(result: $0) }
+            .onAppear { model.startOnce() }
+        }
+    }
+
+    private var status: String {
+        var text = model.loading && model.total > 0
+            ? "Searching \(model.answered)/\(model.total) sources…"
+            : "Results: \(model.results.count)"
+        if model.failures > 0 { text += " · Sources offline: \(model.failures)" }
+        return text
+    }
+
+    private func sortName(_ sort: SortState?) -> String {
+        guard let sort else { return "Default" }
+        let field: String
+        switch sort.field {
+        case .size: field = "Size"
+        case .seeders: field = "Seeders"
+        case .source: field = "Source"
+        case .added: field = "Date added"
+        }
+        return field + (sort.ascending ? " ↑" : " ↓")
+    }
+}
+
+private func sourceName(_ source: SourceId) -> String {
+    switch source {
+    case .fitgirl: return "FG"
+    case .yts: return "YTS"
+    case .eztv: return "EZTV"
+    case .nyaa: return "Nyaa"
+    case .subsplease: return "SubsPlease"
+    case .tpbMovies, .tpbTV: return "TPB"
+    case .bittorrented: return "BitTorrented"
+    }
+}
+
+private func details(_ result: TorrentResult) -> String {
+    var parts: [String] = []
+    if result.sizeBytes > 0 { parts.append(formatBytes(result.sizeBytes)) }
+    parts.append("\(formatCount(result.seeders)) seeders")
+    let age = formatRelative(result.added, now: Int64(Date().timeIntervalSince1970))
+    if !age.isEmpty { parts.append(age) }
+    return parts.joined(separator: " · ")
+}
+
+struct ResultRow: View {
+    let result: TorrentResult
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(sourceName(result.source))
+                .font(.caption.bold())
+                .foregroundStyle(Brand.teal)
+            Text(cleanText(result.name))
+                .font(.headline)
+                .lineLimit(2)
+            Text(details(result))
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+}
+
+/// What is known about a result. Downloading comes with the torrent engine.
+struct ResultDetail: View {
+    let result: TorrentResult
+    @Environment(\.openURL) private var openURL
+    @State private var note = ""
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text(cleanText(result.name))
+                    .font(.title3.bold())
+                Text("\(sourceName(result.source)) · \(details(result)) · \(result.leechers) leechers")
+                    .foregroundStyle(.secondary)
+                Text(result.infoHash)
+                    .font(.footnote.monospaced())
+                    .textSelection(.enabled)
+
+                Button {
+                    UIPasteboard.general.string = result.magnet
+                    note = "Magnet link copied."
+                } label: {
+                    Label("Copy magnet link", systemImage: "doc.on.doc")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Brand.violet)
+
+                Button {
+                    guard let url = URL(string: result.magnet) else { return }
+                    openURL(url) { accepted in
+                        if !accepted { note = "No app on this device opens magnet links." }
+                    }
+                } label: {
+                    Label("Open in another app", systemImage: "arrow.up.forward.app")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .tint(Brand.teal)
+
+                Text(note.isEmpty ? "TorPlayer for iOS cannot download torrents yet." : note)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(24)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .background(Brand.background.ignoresSafeArea())
+        .presentationDetents([.medium, .large])
+    }
+}

@@ -1,6 +1,13 @@
 # TorPlayer iOS test
 
-A small app to check that an iOS build can be made without a Mac or an Xcode download, installed on your iPhone, and used to play your own videos. It has no search or torrent features.
+An early iOS version of [TorPlayer](https://github.com/sandeep1027/TorApp), built without a Mac or an Xcode download and installed by sideloading.
+
+It can search the same public indexes as the Android app and play your own MP4 and MOV files. It **cannot download or stream torrents yet**, and Apple's player does not open MKV.
+
+| Folder | Contents |
+|---|---|
+| `Core` | Search sources, magnet links, sorting and formatting in Swift, with tests (`swift test --package-path Core`) |
+| `Sources` | The SwiftUI app |
 
 ## Build
 
@@ -19,7 +26,8 @@ With a free Apple ID the app normally stops opening after 7 days; install it aga
 
 | Test | Expected |
 |---|---|
-| The app opens and shows your iOS version | Yes |
+| Search shows recent releases, and a typed search finds results | Yes |
+| The Play tab shows your iOS version | Yes |
 | Play an `.mp4` file from the Files app, with sound | Yes |
 | Play an `.mkv` file | Probably "cannot play", which means a third-party player is needed |
 | Turn the phone sideways | The layout follows |

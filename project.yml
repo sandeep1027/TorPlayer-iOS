@@ -1,5 +1,8 @@
 # XcodeGen turns this into the Xcode project on the build machine.
 name: TorPlayerTest
+packages:
+  TorPlayerCore:
+    path: Core
 targets:
   TorPlayerTest:
     type: application
@@ -7,16 +10,18 @@ targets:
     deploymentTarget: "16.0"
     sources:
       - Sources
+    dependencies:
+      - package: TorPlayerCore
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.torplayer.iostest
         PRODUCT_NAME: TorPlayerTest
-        MARKETING_VERSION: "0.2"
-        CURRENT_PROJECT_VERSION: "2"
+        MARKETING_VERSION: "0.3"
+        CURRENT_PROJECT_VERSION: "3"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: TorPlayer Test
+        INFOPLIST_KEY_CFBundleDisplayName: TorPlayer
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: >-
           UIInterfaceOrientationPortrait

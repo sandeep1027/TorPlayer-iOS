@@ -18,6 +18,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Test the core package
+        run: swift test --package-path Core
+
       - name: Install XcodeGen
         run: brew install xcodegen
 
