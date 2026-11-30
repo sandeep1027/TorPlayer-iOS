@@ -204,6 +204,15 @@ final class Downloads: ObservableObject {
         save()
     }
 
+    /// What is about to be watched goes to the head of the queue and runs. A
+    /// queued or paused torrent cannot even learn which files it holds.
+    func bringForward(_ id: String) {
+        guard let place = items.firstIndex(where: { $0.id == id }), !items[place].finished else { return }
+        if place > 0 { move(from: IndexSet(integer: place), to: 0) }
+        if items[0].paused { setPaused(items[0], false) }
+        applyHolds()
+    }
+
     /// Newest first.
     var recent: [DownloadItem] { items.sorted { ($0.added ?? 0) > ($1.added ?? 0) } }
 
@@ -311,12 +320,7 @@ final class Downloads: ObservableObject {
         if tp_available(session, id, index, 0, video.size) >= video.size, let url = location(of: video) {
             return (url, false)
         }
-        // What is being watched goes to the head of the queue.
-        if let place = items.firstIndex(where: { $0.id == id }), place > 0 {
-            move(from: IndexSet(integer: place), to: 0)
-        }
-        if item.paused { setPaused(item, false) }
-        applyHolds()
+        bringForward(id)
         tp_stream(session, id, index, 0)
         let source = StreamServer.Source(
             file: folder.appendingPathComponent(video.path),

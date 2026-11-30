@@ -16,7 +16,8 @@ struct FilesView: View {
                 if files.isEmpty {
                     HStack(spacing: 12) {
                         ProgressView()
-                        Text("Waiting for the file list…")
+                        // A queued or paused download learns its files once it runs.
+                        Text("Waiting for the file list… \(downloads.status[id]?.state ?? "")")
                     }
                     .listRowBackground(Brand.card)
                 }

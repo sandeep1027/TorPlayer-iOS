@@ -39,7 +39,10 @@ struct WatchView: View {
             }
         }
         .preferredColorScheme(.dark)
-        .onAppear { startIfObvious() }
+        .onAppear {
+            downloads.bringForward(id)
+            startIfObvious()
+        }
         .onChange(of: videos) { _ in startIfObvious() }
     }
 
@@ -58,7 +61,11 @@ struct WatchView: View {
                         Text("There is no video in this download.")
                     } else {
                         ProgressView()
-                        Text(videos.isEmpty ? "Finding the file list…" : "Getting ready…")
+                        Text(
+                            downloads.waitingForWifi
+                                ? "Waiting for Wi-Fi. Wi-Fi only is on in Settings."
+                                : videos.isEmpty ? "Finding the file list…" : "Getting ready…"
+                        )
                         if let now = downloads.status[id] {
                             Text("\(now.state) · \(now.peers) peers · \(formatBytes(now.rate))/s")
                                 .font(.footnote)
