@@ -1,5 +1,7 @@
 #include "tpengine.h"
 
+#include <algorithm>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <exception>
@@ -7,11 +9,13 @@
 #include <iterator>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
 #include <libtorrent/add_torrent_params.hpp>
 #include <libtorrent/alert_types.hpp>
+#include <libtorrent/download_priority.hpp>
 #include <libtorrent/magnet_uri.hpp>
 #include <libtorrent/posix_disk_io.hpp>
 #include <libtorrent/read_resume_data.hpp>
@@ -24,9 +28,20 @@
 #include <libtorrent/version.hpp>
 #include <libtorrent/write_resume_data.hpp>
 
+namespace {
+// Where a player is reading a torrent.
+struct Reading {
+    int file = -1;
+    int piece = -1;
+};
+} // namespace
+
 struct TPSession {
     std::unique_ptr<lt::session> session;
+    // Guards the two maps below.
+    std::mutex lock;
     std::map<std::string, lt::torrent_handle> torrents;
+    std::map<std::string, Reading> reading;
     std::string savePath;
     std::string resumePath;
 };
@@ -43,8 +58,13 @@ std::string resumeFile(const TPSession &session, const std::string &key) {
 }
 
 lt::torrent_handle find(TPSession *session, const char *key) {
+    const std::lock_guard<std::mutex> guard(session->lock);
     const auto found = session->torrents.find(key);
     return found == session->torrents.end() ? lt::torrent_handle() : found->second;
+}
+
+int pieceAt(const lt::file_storage &files, lt::file_index_t file, std::int64_t offset) {
+    return static_cast<int>((files.file_offset(file) + offset) / files.piece_length());
 }
 
 // Written beside the old file and then moved over it, so that a half written
@@ -66,7 +86,7 @@ extern "C" const char *tp_version(void) { return lt::version(); }
 extern "C" TPSession *tp_create(const char *savePath, const char *resumePath) {
     try {
         lt::settings_pack pack;
-        pack.set_str(lt::settings_pack::user_agent, "TorPlayer/0.5 libtorrent/" LIBTORRENT_VERSION);
+        pack.set_str(lt::settings_pack::user_agent, "TorPlayer/0.7 libtorrent/" LIBTORRENT_VERSION);
         // These need multicast, which iOS restricts.
         pack.set_bool(lt::settings_pack::enable_lsd, false);
         pack.set_bool(lt::settings_pack::enable_upnp, false);
@@ -118,7 +138,10 @@ extern "C" int tp_add(TPSession *session, const char *key, const char *magnet, i
                 params.flags &= ~lt::torrent_flags::paused;
             }
             lt::torrent_handle handle = session->session->add_torrent(std::move(params), failure);
-            if (!failure) session->torrents[key] = handle;
+            if (!failure) {
+                const std::lock_guard<std::mutex> guard(session->lock);
+                session->torrents[key] = handle;
+            }
         }
         if (failure) {
             copyText(failure.message(), error, errorLength);
@@ -170,25 +193,143 @@ extern "C" void tp_set_paused(TPSession *session, const char *key, int paused) {
     }
 }
 
-extern "C" int tp_largest_file(TPSession *session, const char *key, char *path, int pathLength) {
+extern "C" int tp_file_count(TPSession *session, const char *key) {
+    try {
+        const lt::torrent_handle handle = find(session, key);
+        if (!handle.is_valid()) return 0;
+        const auto info = handle.torrent_file();
+        return info ? info->files().num_files() : 0;
+    } catch (const std::exception &) {
+        return 0;
+    }
+}
+
+extern "C" int tp_file(TPSession *session, const char *key, int index, TPFile *file) {
+    try {
+        const lt::torrent_handle handle = find(session, key);
+        if (!handle.is_valid()) return 0;
+        const auto info = handle.torrent_file();
+        if (!info || index < 0 || index >= info->files().num_files()) return 0;
+        const lt::file_index_t at{index};
+        file->size = info->files().file_size(at);
+        copyText(info->files().file_path(at), file->path, sizeof(file->path));
+        return 1;
+    } catch (const std::exception &) {
+        return 0;
+    }
+}
+
+extern "C" void tp_stream(TPSession *session, const char *key, int index, long long offset) {
+    try {
+        const lt::torrent_handle handle = find(session, key);
+        if (!handle.is_valid()) return;
+        const auto info = handle.torrent_file();
+        if (!info) return;
+        const lt::file_storage &files = info->files();
+        if (index < 0 || index >= files.num_files()) return;
+        const lt::file_index_t file{index};
+        const std::int64_t size = files.file_size(file);
+        if (size <= 0 || offset < 0 || offset >= size) return;
+        const int piece = pieceAt(files, file, offset);
+        const int last = pieceAt(files, file, size - 1);
+        // About 4 MB ahead, but a few pieces even when they are large.
+        const int window = std::max(4, std::min(32, 4 * 1024 * 1024 / files.piece_length()));
+        const int step = 500; // milliseconds between deadlines
+
+        const std::lock_guard<std::mutex> guard(session->lock);
+        Reading &now = session->reading[key];
+        if (now.file != index) {
+            now.file = index;
+            now.piece = -1;
+            handle.set_flags(lt::torrent_flags::sequential_download);
+            handle.file_priority(file, lt::top_priority);
+            // Players look for the index of a video at its end.
+            handle.set_piece_deadline(lt::piece_index_t{last}, step * 2);
+        }
+        if (piece == now.piece) return;
+        // A jump: forget about the pieces around the old place.
+        if (now.piece >= 0 && (piece < now.piece || piece > now.piece + window)) {
+            handle.clear_piece_deadlines();
+        }
+        now.piece = piece;
+        for (int ahead = 0; ahead < window && piece + ahead <= last; ++ahead) {
+            const lt::piece_index_t wanted{piece + ahead};
+            if (!handle.have_piece(wanted)) handle.set_piece_deadline(wanted, step * (ahead + 1));
+        }
+    } catch (const std::exception &) {
+    }
+}
+
+extern "C" long long tp_available(TPSession *session, const char *key, int index,
+                                  long long offset, long long limit) {
     try {
         const lt::torrent_handle handle = find(session, key);
         if (!handle.is_valid()) return 0;
         const auto info = handle.torrent_file();
         if (!info) return 0;
         const lt::file_storage &files = info->files();
-        std::string biggest;
-        std::int64_t size = -1;
-        for (const lt::file_index_t index : files.file_range()) {
-            if (files.file_size(index) > size) {
-                size = files.file_size(index);
-                biggest = files.file_path(index, session->savePath);
-            }
+        if (index < 0 || index >= files.num_files()) return 0;
+        const lt::file_index_t file{index};
+        const std::int64_t size = files.file_size(file);
+        if (offset < 0 || offset >= size || limit <= 0) return 0;
+        const std::int64_t wanted = std::min<std::int64_t>(limit, size - offset);
+        std::int64_t found = 0;
+        for (int piece = pieceAt(files, file, offset); found < wanted; ++piece) {
+            if (!handle.have_piece(lt::piece_index_t{piece})) break;
+            const std::int64_t end =
+                static_cast<std::int64_t>(piece + 1) * files.piece_length() - files.file_offset(file);
+            found = std::min<std::int64_t>(end - offset, wanted);
         }
-        if (biggest.empty()) return 0;
-        copyText(biggest, path, pathLength);
-        return 1;
+        return found;
     } catch (const std::exception &) {
+        return 0;
+    }
+}
+
+extern "C" void tp_set_limits(TPSession *session, int download, int upload) {
+    try {
+        lt::settings_pack pack;
+        pack.set_int(lt::settings_pack::download_rate_limit, download);
+        pack.set_int(lt::settings_pack::upload_rate_limit, upload);
+        session->session->apply_settings(std::move(pack));
+    } catch (const std::exception &) {
+    }
+}
+
+extern "C" int tp_import(TPSession *session, const char *file, char *magnet, int magnetLength) {
+    try {
+        lt::error_code failure;
+        const auto info = std::make_shared<lt::torrent_info>(std::string(file), failure);
+        if (failure) {
+            copyText(failure.message(), magnet, magnetLength);
+            return 0;
+        }
+        lt::add_torrent_params params;
+        params.ti = info;
+        params.info_hashes = info->info_hashes();
+        params.name = info->name();
+        for (const lt::announce_entry &tracker : info->trackers()) {
+            params.trackers.push_back(tracker.url);
+        }
+        const std::string link = lt::make_magnet_uri(params);
+        const lt::sha1_hash hash = info->info_hashes().get_best();
+        const std::string raw = hash.to_string();
+        std::string key;
+        for (const char byte : raw) {
+            char two[3];
+            std::snprintf(two, sizeof(two), "%02x", static_cast<unsigned char>(byte));
+            key += two;
+        }
+        // Saved as resume data, so that adding the link does not have to find
+        // the file list again.
+        params.save_path = session->savePath;
+        if (!find(session, key.c_str()).is_valid()) {
+            writeFile(resumeFile(*session, key), lt::write_resume_data_buf(params));
+        }
+        copyText(link, magnet, magnetLength);
+        return 1;
+    } catch (const std::exception &problem) {
+        copyText(problem.what(), magnet, magnetLength);
         return 0;
     }
 }
@@ -200,7 +341,11 @@ extern "C" void tp_remove(TPSession *session, const char *key, int deleteFiles) 
             session->session->remove_torrent(
                 handle, deleteFiles ? lt::session::delete_files : lt::remove_flags_t{});
         }
-        session->torrents.erase(key);
+        {
+            const std::lock_guard<std::mutex> guard(session->lock);
+            session->torrents.erase(key);
+            session->reading.erase(key);
+        }
         std::remove(resumeFile(*session, key).c_str());
     } catch (const std::exception &) {
     }
@@ -208,6 +353,7 @@ extern "C" void tp_remove(TPSession *session, const char *key, int deleteFiles) 
 
 extern "C" void tp_save_resume(TPSession *session) {
     try {
+        const std::lock_guard<std::mutex> guard(session->lock);
         for (const auto &entry : session->torrents) {
             if (entry.second.is_valid() && entry.second.need_save_resume_data()) {
                 entry.second.save_resume_data(lt::torrent_handle::save_info_dict);
@@ -224,6 +370,7 @@ extern "C" void tp_pump(TPSession *session) {
         for (const lt::alert *alert : alerts) {
             const auto *saved = lt::alert_cast<lt::save_resume_data_alert>(alert);
             if (saved == nullptr) continue;
+            const std::lock_guard<std::mutex> guard(session->lock);
             for (const auto &entry : session->torrents) {
                 if (entry.second == saved->handle) {
                     writeFile(resumeFile(*session, entry.first),

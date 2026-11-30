@@ -4,10 +4,12 @@ import UIKit
 
 struct DownloadsView: View {
     @EnvironmentObject private var downloads: Downloads
+    @EnvironmentObject private var saved: Saved
     @State private var adding = false
     @State private var link = ""
     @State private var removing: DownloadItem?
-    @State private var playing: DownloadItem?
+    @State private var watching: Watching?
+    @State private var pickingFile = false
 
     /// A film made to be shared, for trying the app out.
     private let sample = "dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c"
@@ -49,13 +51,34 @@ struct DownloadsView: View {
             .background(Brand.background.ignoresSafeArea())
             .navigationTitle("Downloads")
             .toolbar {
-                Button {
-                    let copied = UIPasteboard.general.string ?? ""
-                    link = copied.lowercased().hasPrefix("magnet:") ? copied : ""
-                    adding = true
+                Menu {
+                    Button {
+                        let copied = UIPasteboard.general.string ?? ""
+                        link = copied.lowercased().hasPrefix("magnet:") ? copied : ""
+                        adding = true
+                    } label: {
+                        Label("Add magnet link", systemImage: "link")
+                    }
+                    Button {
+                        pickingFile = true
+                    } label: {
+                        Label("Open torrent file", systemImage: "doc")
+                    }
                 } label: {
-                    Label("Add magnet link", systemImage: "plus")
+                    Label("Add", systemImage: "plus")
                 }
+            }
+            .sheet(isPresented: $pickingFile) {
+                DocumentPicker(
+                    onPick: { url in
+                        pickingFile = false
+                        downloads.notice = downloads.addFile(url)
+                        // The picker handed over a copy, which has served its purpose.
+                        try? FileManager.default.removeItem(at: url)
+                    },
+                    onCancel: { pickingFile = false }
+                )
+                .ignoresSafeArea()
             }
             .alert("Add magnet link", isPresented: $adding) {
                 TextField("magnet:?xt=…", text: $link)
@@ -72,13 +95,17 @@ struct DownloadsView: View {
             ) { item in
                 Button("Remove and delete files", role: .destructive) {
                     downloads.remove(item, deleteFiles: true)
+                    saved.forget(item.id)
                 }
-                Button("Remove, keep files") { downloads.remove(item, deleteFiles: false) }
+                Button("Remove, keep files") {
+                    downloads.remove(item, deleteFiles: false)
+                    saved.forget(item.id)
+                }
             }
-            .fullScreenCover(item: $playing) { item in
-                if let url = downloads.location(of: item) {
-                    PlayerScreen(url: url)
-                }
+            .fullScreenCover(item: $watching) { target in
+                WatchView(id: target.id)
+                    .environmentObject(downloads)
+                    .environmentObject(saved)
             }
         }
     }
@@ -93,24 +120,23 @@ struct DownloadsView: View {
                 Text("Finished · \(formatBytes(item.total))")
                     .font(.footnote)
                     .foregroundStyle(Brand.teal)
-                if let url = downloads.location(of: item) {
-                    HStack(spacing: 16) {
-                        if VideoFile.isVideo(url) {
-                            Button {
-                                playing = item
-                            } label: {
-                                Label("Play", systemImage: "play.fill")
-                            }
+                let videos = downloads.videos(of: item)
+                HStack(spacing: 16) {
+                    if !videos.isEmpty {
+                        Button {
+                            watching = Watching(id: item.id)
+                        } label: {
+                            Label("Play", systemImage: "play.fill")
                         }
-                        // Other apps can take the file from here.
+                    }
+                    // Other apps can take the file from here.
+                    if videos.count == 1, let url = downloads.location(of: videos[0]) {
                         ShareLink(item: url) {
                             Label("Share", systemImage: "square.and.arrow.up")
                         }
                     }
-                    .buttonStyle(.bordered)
-                } else {
-                    Text("The file is no longer there.").font(.footnote)
                 }
+                .buttonStyle(.bordered)
             } else {
                 let now = downloads.status[item.id]
                 ProgressView(value: now?.progress ?? 0)
@@ -129,6 +155,16 @@ struct DownloadsView: View {
                     }
                     .font(.footnote)
                     Spacer()
+                    if !downloads.videos(of: item).isEmpty {
+                        Button {
+                            watching = Watching(id: item.id)
+                        } label: {
+                            Image(systemName: "play.tv")
+                                .accessibilityLabel("Watch while downloading")
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(Brand.teal)
+                    }
                     Button {
                         downloads.setPaused(item, !item.paused)
                     } label: {

@@ -2,7 +2,17 @@
 
 An early iOS version of [TorPlayer](https://github.com/sandeep1027/TorApp), built without a Mac or an Xcode download and installed by sideloading.
 
-It searches the same public indexes as the Android app, downloads torrents with libtorrent, and plays videos: MP4 and MOV in Apple's player, MKV and other formats in VLC's. Downloads only run while the app is open. Streaming while downloading is not there yet.
+It has these parts:
+
+- **Home:** continue watching, saved searches, favourites and recent downloads.
+- **Search:** the same public indexes as the Android app, with a best match, history and saved searches.
+- **Downloads:** several torrents with libtorrent, from search results, magnet links or `.torrent` files. Films and series can be watched while they download.
+- **Library:** finished videos grouped by show, with watch progress and favourites. Your own files can be opened from here.
+- **Settings:** Wi-Fi only, speed limits, sharing after finishing.
+
+MP4 and MOV open in Apple's player, MKV and other formats in VLC's. Downloads only run while the app is open.
+
+Not yet ported from Android: posters and descriptions, online subtitles, watchlist and RSS, the episode calendar, debrid services, the in-app browser, encrypted DNS, backup, translations and statistics.
 
 | Folder | Contents |
 |---|---|
@@ -28,8 +38,9 @@ With a free Apple ID the app normally stops opening after 7 days; install it aga
 
 | Test | Expected |
 |---|---|
-| Search shows recent releases, and a typed search finds results | Yes |
-| The Play tab shows your iOS version | Yes |
-| Play an `.mp4` file from the Files app, with sound | Yes |
-| Play an `.mkv` file, with sound and subtitles | Yes |
-| Turn the phone sideways | The layout follows |
+| Search, then **Watch now** on a film with many seeders | It starts playing before the download finishes |
+| Seek forward while it is still downloading | It waits, then carries on |
+| Close the player and open the same video again | It resumes where it stopped |
+| Finish a download | It appears in the Library |
+| Turn on Wi-Fi only and leave Wi-Fi | Downloads wait |
+| Tap a magnet link in Safari | TorPlayer asks before adding it |

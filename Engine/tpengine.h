@@ -1,6 +1,6 @@
 // A small C interface to libtorrent, which Swift can call directly.
 // Each torrent is known by a key chosen by the caller: its info hash.
-// Call these from one thread only.
+// They may be called from any thread.
 #ifndef TPENGINE_H
 #define TPENGINE_H
 
@@ -25,6 +25,11 @@ typedef struct {
     char error[256];
 } TPStatus;
 
+typedef struct {
+    long long size;
+    char path[1024]; // relative to the downloads folder
+} TPFile;
+
 const char *tp_version(void);
 // Returns NULL if libtorrent cannot start. Files are saved under savePath, and
 // the data needed to carry on after a restart under resumePath.
@@ -36,8 +41,19 @@ int tp_add(TPSession *session, const char *key, const char *magnet, int paused,
 // Returns 0 if there is no torrent with this key.
 int tp_status(TPSession *session, const char *key, TPStatus *status);
 void tp_set_paused(TPSession *session, const char *key, int paused);
-// The full path of the biggest file. Returns 0 until the file list is known.
-int tp_largest_file(TPSession *session, const char *key, char *path, int pathLength);
+// 0 until the file list is known.
+int tp_file_count(TPSession *session, const char *key);
+int tp_file(TPSession *session, const char *key, int index, TPFile *file);
+// Fetches a file for watching: the pieces from offset onwards come first.
+void tp_stream(TPSession *session, const char *key, int index, long long offset);
+// How many bytes of the file are on disk from offset onwards, up to limit.
+long long tp_available(TPSession *session, const char *key, int index, long long offset,
+                       long long limit);
+// Bytes per second; 0 means no limit.
+void tp_set_limits(TPSession *session, int download, int upload);
+// Takes in a .torrent file and writes the magnet link to add it with.
+// Returns 1 on success; otherwise writes the reason into magnet.
+int tp_import(TPSession *session, const char *file, char *magnet, int magnetLength);
 void tp_remove(TPSession *session, const char *key, int deleteFiles);
 // Asks for resume data from every torrent that has news to save.
 void tp_save_resume(TPSession *session);

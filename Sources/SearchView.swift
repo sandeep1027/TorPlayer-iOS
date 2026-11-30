@@ -3,8 +3,9 @@ import TorPlayerCore
 import UIKit
 
 struct SearchView: View {
-    @StateObject private var model = SearchModel()
+    @ObservedObject var model: SearchModel
     @EnvironmentObject private var downloads: Downloads
+    @EnvironmentObject private var saved: Saved
     @State private var chosen: TorrentResult?
 
     var body: some View {
@@ -20,6 +21,18 @@ struct SearchView: View {
                     Text(status)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                    if !model.submitted.isEmpty {
+                        Button {
+                            saved.toggleSearch(model.submitted)
+                        } label: {
+                            Label(
+                                saved.isSavedSearch(model.submitted) ? "Search saved" : "Save this search",
+                                systemImage: saved.isSavedSearch(model.submitted) ? "bookmark.fill" : "bookmark"
+                            )
+                            .font(.footnote)
+                            .foregroundStyle(Brand.violet)
+                        }
+                    }
                 }
                 .listRowBackground(Color.clear)
 
@@ -56,7 +69,17 @@ struct SearchView: View {
             .searchable(text: $model.query, prompt: "Films, shows, games")
             .autocorrectionDisabled()
             .textInputAutocapitalization(.never)
-            .onSubmit(of: .search) { model.search() }
+            .searchSuggestions {
+                if model.query.isEmpty {
+                    ForEach(saved.history.prefix(8), id: \.self) { query in
+                        Label(query, systemImage: "clock").searchCompletion(query)
+                    }
+                }
+            }
+            .onSubmit(of: .search) {
+                saved.remember(model.query)
+                model.search()
+            }
             .refreshable { await model.refresh() }
             .toolbar {
                 Menu {
@@ -70,7 +93,11 @@ struct SearchView: View {
                     Label("Filters", systemImage: "slider.horizontal.3")
                 }
             }
-            .sheet(item: $chosen) { ResultDetail(result: $0).environmentObject(downloads) }
+            .sheet(item: $chosen) {
+                ResultDetail(result: $0)
+                    .environmentObject(downloads)
+                    .environmentObject(saved)
+            }
             .onAppear { model.startOnce() }
         }
     }
@@ -141,8 +168,10 @@ struct ResultRow: View {
 struct ResultDetail: View {
     let result: TorrentResult
     @EnvironmentObject private var downloads: Downloads
+    @EnvironmentObject private var saved: Saved
     @Environment(\.openURL) private var openURL
     @State private var note = ""
+    @State private var watching: Watching?
 
     var body: some View {
         ScrollView {
@@ -154,6 +183,18 @@ struct ResultDetail: View {
                 Text(result.infoHash)
                     .font(.footnote.monospaced())
                     .textSelection(.enabled)
+
+                if result.isWatchable {
+                    Button {
+                        note = downloads.add(result.magnet, name: result.name)
+                        if downloads.contains(result.infoHash) { watching = Watching(id: result.infoHash) }
+                    } label: {
+                        Label("Watch now", systemImage: "play.fill")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Brand.violet)
+                }
 
                 Button {
                     note = downloads.add(result.magnet, name: result.name)
@@ -199,5 +240,10 @@ struct ResultDetail: View {
         }
         .background(Brand.background.ignoresSafeArea())
         .presentationDetents([.medium, .large])
+        .fullScreenCover(item: $watching) { target in
+            WatchView(id: target.id)
+                .environmentObject(downloads)
+                .environmentObject(saved)
+        }
     }
 }

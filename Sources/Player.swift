@@ -1,6 +1,7 @@
 import AVKit
 import MobileVLCKit
 import SwiftUI
+import TorPlayerCore
 import UIKit
 
 /// While a film plays, the screen must not switch itself off.
@@ -11,37 +12,30 @@ enum ScreenAwake {
     }
 }
 
-enum VideoFile {
-    /// Files that Apple's player opens. It brings AirPlay and picture in picture.
-    private static let apple: Set<String> = ["mp4", "mov", "m4v"]
-    /// Files that need VLC's player.
-    private static let other: Set<String> = [
-        "mkv", "avi", "webm", "ts", "m2ts", "wmv", "flv", "mpg", "mpeg", "ogv", "ogm", "3gp", "vob",
-    ]
-
-    static func isVideo(_ url: URL) -> Bool {
-        let type = url.pathExtension.lowercased()
-        return apple.contains(type) || other.contains(type)
-    }
-
-    static func opensInApplePlayer(_ url: URL) -> Bool {
-        apple.contains(url.pathExtension.lowercased())
-    }
+/// A video to play, and what to do while playing it.
+struct PlayingVideo: Identifiable {
+    let id = UUID()
+    let url: URL
+    var title: String
+    var useVLC: Bool
+    /// The download it comes from, while that is still arriving.
+    var streaming: String?
+    var resumeAt = 0.0
+    /// Told the position and length in seconds; the last call is marked final.
+    var record: (Double, Double, Bool) -> Void = { _, _, _ in }
 }
 
 /// A video over the whole screen, in whichever player can open it.
 struct PlayerScreen: View {
-    let url: URL
-    /// Set when Apple's player has already turned the file down.
-    var useVLC = false
-    @Environment(\.dismiss) private var dismiss
+    let video: PlayingVideo
+    let close: () -> Void
 
     var body: some View {
         Group {
-            if !useVLC && VideoFile.opensInApplePlayer(url) {
-                ApplePlayerView(url: url, close: { dismiss() })
+            if video.useVLC {
+                VLCPlayerView(video: video, close: close)
             } else {
-                VLCPlayerView(url: url, close: { dismiss() })
+                ApplePlayerView(video: video, close: close)
             }
         }
         .background(Color.black.ignoresSafeArea())
@@ -74,9 +68,10 @@ private struct CloseButton: View {
 }
 
 private struct ApplePlayerView: View {
-    let url: URL
+    let video: PlayingVideo
     let close: () -> Void
     @State private var player: AVPlayer?
+    @State private var observer: Any?
 
     var body: some View {
         // The button sits above the player so that it does not cover its controls.
@@ -86,11 +81,34 @@ private struct ApplePlayerView: View {
             VideoPlayer(player: player)
         }
         .foregroundStyle(.white)
-        .onAppear {
-            player = AVPlayer(url: url)
-            player?.play()
+        .onAppear { start() }
+        .onDisappear { stop() }
+    }
+
+    private func start() {
+        let made = AVPlayer(url: video.url)
+        if video.resumeAt > 0 {
+            made.seek(to: CMTime(seconds: video.resumeAt, preferredTimescale: 600))
         }
-        .onDisappear { player?.pause() }
+        let record = video.record
+        observer = made.addPeriodicTimeObserver(
+            forInterval: CMTime(seconds: 1, preferredTimescale: 1), queue: .main
+        ) { [weak made] time in
+            guard let length = made?.currentItem?.duration.seconds, length.isFinite else { return }
+            record(time.seconds, length, false)
+        }
+        player = made
+        made.play()
+    }
+
+    private func stop() {
+        guard let player else { return }
+        player.pause()
+        if let observer { player.removeTimeObserver(observer) }
+        observer = nil
+        if let length = player.currentItem?.duration.seconds, length.isFinite {
+            video.record(player.currentTime().seconds, length, true)
+        }
     }
 }
 
@@ -105,6 +123,8 @@ final class VLCModel: ObservableObject {
     let player = VLCMediaPlayer()
     @Published private(set) var playing = false
     @Published private(set) var failed = false
+    /// The picture has stood still although nobody paused it.
+    @Published private(set) var waiting = true
     @Published private(set) var seconds = 0.0
     @Published private(set) var length = 0.0
     @Published private(set) var audio: [Track] = []
@@ -112,11 +132,21 @@ final class VLCModel: ObservableObject {
     @Published private(set) var chosenAudio: Int32 = -1
     @Published private(set) var chosenSubtitle: Int32 = -1
     private var watching: Task<Void, Never>?
+    private var record: (Double, Double, Bool) -> Void = { _, _, _ in }
+    private var moved = Date()
+    private var pausedByHand = false
 
-    func start(_ url: URL, in view: UIView) {
+    func start(_ video: PlayingVideo, in view: UIView) {
         guard watching == nil else { return }
+        record = video.record
         player.drawable = view
-        player.media = VLCMedia(url: url)
+        let media = VLCMedia(url: video.url)
+        if video.resumeAt > 0 { media.addOption(":start-time=\(Int(video.resumeAt))") }
+        if video.streaming != nil {
+            media.addOption(":network-caching=3000")
+            media.addOption(":http-reconnect")
+        }
+        player.media = media
         player.play()
         watching = Task { [weak self] in
             while !Task.isCancelled {
@@ -127,6 +157,8 @@ final class VLCModel: ObservableObject {
     }
 
     func stop() {
+        guard watching != nil else { return }
+        record(seconds, length, true)
         watching?.cancel()
         watching = nil
         player.stop()
@@ -135,8 +167,11 @@ final class VLCModel: ObservableObject {
 
     func toggle() {
         if player.isPlaying {
+            pausedByHand = true
             player.pause()
         } else {
+            pausedByHand = false
+            moved = Date()
             // A film that reached its end has to start over.
             if player.state == .ended { player.stop() }
             player.play()
@@ -144,7 +179,10 @@ final class VLCModel: ObservableObject {
     }
 
     func pause() {
-        if player.isPlaying { player.pause() }
+        if player.isPlaying {
+            pausedByHand = true
+            player.pause()
+        }
     }
 
     func skip(_ by: Int32) {
@@ -176,8 +214,18 @@ final class VLCModel: ObservableObject {
         failed = player.state == .error
         let now: VLCTime? = player.time
         let total: VLCTime? = player.media?.length
-        seconds = Double(now?.intValue ?? 0) / 1000
-        length = Double(total?.intValue ?? 0) / 1000
+        length = max(Double(total?.intValue ?? 0) / 1000, length)
+        let position = Double(now?.intValue ?? 0) / 1000
+        // The time goes back to zero at the end.
+        if player.state == .ended {
+            record(length, length, false)
+        } else if position > 0 {
+            if position != seconds { moved = Date() }
+            seconds = position
+            record(position, length, false)
+        }
+        waiting = !pausedByHand && player.state != .ended && player.state != .error
+            && Date().timeIntervalSince(moved) > 1.5
         audio = tracks(player.audioTrackIndexes, player.audioTrackNames)
         subtitles = tracks(player.videoSubTitlesIndexes, player.videoSubTitlesNames)
         chosenAudio = player.currentAudioTrackIndex
@@ -195,21 +243,44 @@ final class VLCModel: ObservableObject {
 /// The view VLC draws the picture into.
 private struct VLCSurface: UIViewRepresentable {
     let model: VLCModel
-    let url: URL
+    let video: PlayingVideo
 
     func makeUIView(context: Context) -> UIView {
         let view = UIView()
         view.backgroundColor = .black
         view.isUserInteractionEnabled = false
-        model.start(url, in: view)
+        model.start(video, in: view)
         return view
     }
 
     func updateUIView(_ view: UIView, context: Context) {}
 }
 
+/// How the download behind a stream is getting on.
+private struct StreamNote: View {
+    @EnvironmentObject private var downloads: Downloads
+    let id: String
+
+    var body: some View {
+        VStack(spacing: 10) {
+            ProgressView()
+                .tint(.white)
+            if let now = downloads.status[id] {
+                Text("\(now.state) · \(Int(now.progress * 100))%")
+                Text("\(formatBytes(now.rate))/s · \(now.peers) peers")
+                    .font(.footnote)
+            } else {
+                Text("Loading…")
+            }
+        }
+        .padding(16)
+        .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 12))
+        .allowsHitTesting(false)
+    }
+}
+
 private struct VLCPlayerView: View {
-    let url: URL
+    let video: PlayingVideo
     let close: () -> Void
     @StateObject private var model = VLCModel()
     @Environment(\.scenePhase) private var phase
@@ -219,7 +290,7 @@ private struct VLCPlayerView: View {
 
     var body: some View {
         ZStack {
-            VLCSurface(model: model, url: url)
+            VLCSurface(model: model, video: video)
                 .ignoresSafeArea()
             Color.clear
                 .contentShape(Rectangle())
@@ -228,6 +299,8 @@ private struct VLCPlayerView: View {
                 Text("This file cannot be played.")
                     .padding()
                     .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 12))
+            } else if let id = video.streaming, model.waiting {
+                StreamNote(id: id)
             }
             if controls || model.failed {
                 VStack {
@@ -248,7 +321,7 @@ private struct VLCPlayerView: View {
     private var top: some View {
         HStack(spacing: 12) {
             CloseButton(close: close)
-            Text(url.lastPathComponent)
+            Text(video.title)
                 .font(.footnote)
                 .lineLimit(1)
                 .shadow(color: .black, radius: 2)

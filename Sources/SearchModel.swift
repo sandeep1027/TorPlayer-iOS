@@ -7,7 +7,7 @@ final class SearchModel: ObservableObject {
     @Published var category = SearchCategory.all {
         didSet { if category != oldValue { search() } }
     }
-    @Published var hideDead = false
+    @Published var hideDead = UserDefaults.standard.bool(forKey: SettingKey.aliveOnly)
     @Published var sort: SortState?
     @Published private(set) var submitted = ""
     @Published private(set) var found: [TorrentResult] = []

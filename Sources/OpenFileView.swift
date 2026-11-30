@@ -1,11 +1,11 @@
 import AVFoundation
 import PhotosUI
 import SwiftUI
-import UIKit
+import TorPlayerCore
 
-/// A first test on a real iPhone: does the app install and run, and which of
-/// your own video files can Apple's player open?
-struct PlayerTestView: View {
+/// Plays a video of your own, from Files or Photos.
+struct OpenFileView: View {
+    @Environment(\.dismiss) private var dismiss
     @State private var pickingFile = false
     @State private var photo: PhotosPickerItem?
     @State private var chosen: ChosenVideo?
@@ -13,29 +13,11 @@ struct PlayerTestView: View {
     @State private var copy: URL?
     @State private var message = "No video chosen yet."
 
-    private var version: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
-    }
-
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                HStack(spacing: 12) {
-                    LogoMark()
-                    (Text("Tor") + Text("Player").foregroundColor(Brand.violet))
-                        .font(.title.bold())
-                }
-
                 card {
-                    SectionHeading(title: "This device")
-                    Text("\(UIDevice.current.systemName) \(UIDevice.current.systemVersion)")
-                    Text("Version \(version). MP4 and MOV open in Apple's player, MKV and others in VLC's.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-
-                card {
-                    SectionHeading(title: "Playback test")
+                    SectionHeading(title: "Open a video file")
                     Button {
                         message = "Opening Files…"
                         pickingFile = true
@@ -72,6 +54,14 @@ struct PlayerTestView: View {
             .padding(20)
         }
         .background(Brand.background.ignoresSafeArea())
+        .safeAreaInset(edge: .top) {
+            HStack {
+                Spacer()
+                Button("Close") { dismiss() }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 12)
+        }
         .sheet(isPresented: $pickingFile) {
             DocumentPicker(
                 onPick: { url in
@@ -86,7 +76,11 @@ struct PlayerTestView: View {
             .ignoresSafeArea()
         }
         .fullScreenCover(item: $playing) { video in
-            PlayerScreen(url: video.url, useVLC: video.useVLC)
+            PlayerScreen(
+                video: PlayingVideo(url: video.url, title: video.url.lastPathComponent, useVLC: video.useVLC)
+            ) {
+                playing = nil
+            }
         }
         .onChange(of: photo) { item in
             guard let item else { return }
@@ -130,7 +124,7 @@ struct PlayerTestView: View {
         message = "Opening \(name)…"
         // Ask Apple's player first; VLC takes whatever it turns down.
         var apple = false
-        if VideoFile.opensInApplePlayer(url) {
+        if appleVideoTypes.contains(url.pathExtension.lowercased()) {
             apple = (try? await AVURLAsset(url: url).load(.isPlayable)) ?? false
         }
         let video = ChosenVideo(url: url, useVLC: !apple)
