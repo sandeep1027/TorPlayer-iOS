@@ -35,32 +35,32 @@ private func result(
 }
 
 final class MagnetTests: XCTestCase {
-    private let hash = "0123456789abcdef0123456789abcdef01234567"
+    private let sample = "0123456789abcdef0123456789abcdef01234567"
 
     func testBuildCarriesNameAndDefaultTrackers() {
-        let magnet = buildMagnet(hash, name: "Some Movie (2024)")
-        XCTAssertTrue(magnet.hasPrefix("magnet:?xt=urn:btih:\(hash)"))
+        let magnet = buildMagnet(sample, name: "Some Movie (2024)")
+        XCTAssertTrue(magnet.hasPrefix("magnet:?xt=urn:btih:\(sample)"))
         XCTAssertTrue(magnet.contains("dn=Some%20Movie%20%282024%29"))
         XCTAssertEqual(trackersOf(magnet), defaultTrackers)
     }
 
     func testExtraTrackersComeFirstWithoutRepeats() {
-        let magnet = buildMagnet(hash, name: "x", extraTrackers: ["udp://custom:1/announce", defaultTrackers[0]])
+        let magnet = buildMagnet(sample, name: "x", extraTrackers: ["udp://custom:1/announce", defaultTrackers[0]])
         XCTAssertEqual(trackersOf(magnet).first, "udp://custom:1/announce")
         XCTAssertEqual(trackersOf(magnet).count, defaultTrackers.count + 1)
     }
 
     func testParseAndInput() {
-        XCTAssertEqual(parseMagnet(buildMagnet(hash, name: "Hello & World"))?.name, "Hello & World")
-        XCTAssertEqual(parseInput(hash)?.infoHash, hash)
+        XCTAssertEqual(parseMagnet(buildMagnet(sample, name: "Hello & World"))?.name, "Hello & World")
+        XCTAssertEqual(parseInput(sample)?.infoHash, sample)
         XCTAssertEqual(normalizeInfoHash(String(repeating: "A", count: 32)), String(repeating: "0", count: 40))
         XCTAssertNil(parseInput("the matrix"))
         XCTAssertNil(parseMagnet("magnet:?dn=nothing"))
     }
 
     func testMergeAppendsOnlyMissingTrackers() {
-        let primary = buildMagnet(hash, name: "a", extraTrackers: ["udp://one:1/announce"])
-        let other = buildMagnet(hash, name: "b", extraTrackers: ["udp://two:2/announce", "udp://one:1/announce"])
+        let primary = buildMagnet(sample, name: "a", extraTrackers: ["udp://one:1/announce"])
+        let other = buildMagnet(sample, name: "b", extraTrackers: ["udp://two:2/announce", "udp://one:1/announce"])
         let merged = mergeMagnetTrackers(primary, others: [other])
         XCTAssertTrue(merged.hasPrefix(primary))
         XCTAssertTrue(trackersOf(merged).contains("udp://two:2/announce"))
