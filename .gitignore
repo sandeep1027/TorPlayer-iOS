@@ -1,5 +1,7 @@
 Engine/work/
 Engine/lib/
+Vendor/work/
+Vendor/MobileVLCKit.xcframework/
 dist/
 .build/
 *.xcodeproj

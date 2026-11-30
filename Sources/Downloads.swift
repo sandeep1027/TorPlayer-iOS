@@ -187,7 +187,8 @@ final class Downloads: ObservableObject {
 
     /// iOS stops the app soon after the screen locks, so stay awake while downloading.
     private func keepAwake() {
-        UIApplication.shared.isIdleTimerDisabled = items.contains { !$0.finished && !$0.paused }
+        UIApplication.shared.isIdleTimerDisabled =
+            ScreenAwake.watching || items.contains { !$0.finished && !$0.paused }
     }
 
     private func change(_ id: String, _ update: (inout DownloadItem) -> Void) {

@@ -32,6 +32,17 @@ jobs:
         if: steps.engine.outputs.cache-hit != 'true'
         run: bash Engine/build.sh
 
+      - name: Reuse the player library
+        id: vlc
+        uses: actions/cache@v6
+        with:
+          path: Vendor/MobileVLCKit.xcframework
+          key: vlc-${{ hashFiles('Vendor/fetch.sh') }}
+
+      - name: Fetch the player library
+        if: steps.vlc.outputs.cache-hit != 'true'
+        run: bash Vendor/fetch.sh
+
       - name: Install XcodeGen
         run: brew install xcodegen
 

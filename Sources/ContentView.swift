@@ -1,4 +1,4 @@
-import AVKit
+import AVFoundation
 import PhotosUI
 import SwiftUI
 import UIKit
@@ -8,7 +8,8 @@ import UIKit
 struct PlayerTestView: View {
     @State private var pickingFile = false
     @State private var photo: PhotosPickerItem?
-    @State private var player: AVPlayer?
+    @State private var chosen: ChosenVideo?
+    @State private var playing: ChosenVideo?
     @State private var copy: URL?
     @State private var message = "No video chosen yet."
 
@@ -28,7 +29,7 @@ struct PlayerTestView: View {
                 card {
                     SectionHeading(title: "This device")
                     Text("\(UIDevice.current.systemName) \(UIDevice.current.systemVersion)")
-                    Text("Version \(version). Apple's player opens MP4 and MOV files, but not MKV.")
+                    Text("Version \(version). MP4 and MOV open in Apple's player, MKV and others in VLC's.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -56,10 +57,15 @@ struct PlayerTestView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
 
-                    if let player {
-                        VideoPlayer(player: player)
-                            .aspectRatio(16 / 9, contentMode: .fit)
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                    if let chosen {
+                        Button {
+                            playing = chosen
+                        } label: {
+                            Label("Play again", systemImage: "play.fill")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(Brand.violet)
                     }
                 }
             }
@@ -78,6 +84,9 @@ struct PlayerTestView: View {
                 }
             )
             .ignoresSafeArea()
+        }
+        .fullScreenCover(item: $playing) { video in
+            PlayerScreen(url: video.url, useVLC: video.useVLC)
         }
         .onChange(of: photo) { item in
             guard let item else { return }
@@ -111,8 +120,7 @@ struct PlayerTestView: View {
     /// [url] is a copy inside the app.
     @MainActor
     private func open(_ url: URL) async {
-        player?.pause()
-        player = nil
+        chosen = nil
         // Keep only one copy, so that tests do not fill the phone.
         if let copy, copy != url {
             try? FileManager.default.removeItem(at: copy)
@@ -120,17 +128,20 @@ struct PlayerTestView: View {
         copy = url
         let name = url.lastPathComponent
         message = "Opening \(name)…"
-        do {
-            let asset = AVURLAsset(url: url)
-            guard try await asset.load(.isPlayable) else {
-                message = "Apple's player cannot play \(name)."
-                return
-            }
-            player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
-            player?.play()
-            message = "Playing \(name)."
-        } catch {
-            message = "Apple's player cannot open \(name): \(error.localizedDescription)"
+        // Ask Apple's player first; VLC takes whatever it turns down.
+        var apple = false
+        if VideoFile.opensInApplePlayer(url) {
+            apple = (try? await AVURLAsset(url: url).load(.isPlayable)) ?? false
         }
+        let video = ChosenVideo(url: url, useVLC: !apple)
+        chosen = video
+        playing = video
+        message = "\(name) in \(apple ? "Apple's" : "VLC's") player."
     }
+}
+
+private struct ChosenVideo: Identifiable {
+    let id = UUID()
+    let url: URL
+    let useVLC: Bool
 }

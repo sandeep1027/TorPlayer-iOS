@@ -1,4 +1,3 @@
-import AVKit
 import SwiftUI
 import TorPlayerCore
 import UIKit
@@ -76,9 +75,9 @@ struct DownloadsView: View {
                 }
                 Button("Remove, keep files") { downloads.remove(item, deleteFiles: false) }
             }
-            .sheet(item: $playing) { item in
+            .fullScreenCover(item: $playing) { item in
                 if let url = downloads.location(of: item) {
-                    VideoSheet(url: url)
+                    PlayerScreen(url: url)
                 }
             }
         }
@@ -96,14 +95,14 @@ struct DownloadsView: View {
                     .foregroundStyle(Brand.teal)
                 if let url = downloads.location(of: item) {
                     HStack(spacing: 16) {
-                        if ["mp4", "mov", "m4v"].contains(url.pathExtension.lowercased()) {
+                        if VideoFile.isVideo(url) {
                             Button {
                                 playing = item
                             } label: {
                                 Label("Play", systemImage: "play.fill")
                             }
                         }
-                        // Other players, such as for MKV, can take the file from here.
+                        // Other apps can take the file from here.
                         ShareLink(item: url) {
                             Label("Share", systemImage: "square.and.arrow.up")
                         }
@@ -141,21 +140,5 @@ struct DownloadsView: View {
             }
         }
         .padding(.vertical, 4)
-    }
-}
-
-private struct VideoSheet: View {
-    let url: URL
-    @State private var player: AVPlayer?
-
-    var body: some View {
-        VideoPlayer(player: player)
-            .ignoresSafeArea()
-            .background(Color.black)
-            .onAppear {
-                player = AVPlayer(url: url)
-                player?.play()
-            }
-            .onDisappear { player?.pause() }
     }
 }

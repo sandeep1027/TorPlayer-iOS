@@ -2,13 +2,14 @@
 
 An early iOS version of [TorPlayer](https://github.com/sandeep1027/TorApp), built without a Mac or an Xcode download and installed by sideloading.
 
-It searches the same public indexes as the Android app, downloads torrents with libtorrent, and plays MP4 and MOV files. Downloads only run while the app is open. Streaming while downloading and MKV playback are not there yet.
+It searches the same public indexes as the Android app, downloads torrents with libtorrent, and plays videos: MP4 and MOV in Apple's player, MKV and other formats in VLC's. Downloads only run while the app is open. Streaming while downloading is not there yet.
 
 | Folder | Contents |
 |---|---|
 | `Core` | Search sources, magnet links, sorting and formatting in Swift, with tests (`swift test --package-path Core`) |
 | `Sources` | The SwiftUI app |
 | `Engine` | A C++ wrapper around [libtorrent](https://libtorrent.org) (BSD licence), built with Boost headers by `Engine/build.sh` on the build machine |
+| `Vendor` | `fetch.sh` downloads VideoLAN's [MobileVLCKit](https://code.videolan.org/videolan/VLCKit) 3.7.5 (LGPL 2.1) on the build machine and checks it. It is linked as a separate framework |
 
 ## Build
 
@@ -30,5 +31,5 @@ With a free Apple ID the app normally stops opening after 7 days; install it aga
 | Search shows recent releases, and a typed search finds results | Yes |
 | The Play tab shows your iOS version | Yes |
 | Play an `.mp4` file from the Files app, with sound | Yes |
-| Play an `.mkv` file | Probably "cannot play", which means a third-party player is needed |
+| Play an `.mkv` file, with sound and subtitles | Yes |
 | Turn the phone sideways | The layout follows |

@@ -12,12 +12,15 @@ targets:
       - Sources
     dependencies:
       - package: TorPlayerCore
+      # VLC's player, fetched by Vendor/fetch.sh before Xcode runs.
+      - framework: Vendor/MobileVLCKit.xcframework
+        embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.torplayer.iostest
         PRODUCT_NAME: TorPlayerTest
-        MARKETING_VERSION: "0.5"
-        CURRENT_PROJECT_VERSION: "5"
+        MARKETING_VERSION: "0.6"
+        CURRENT_PROJECT_VERSION: "6"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
         # The torrent engine, built by Engine/build.sh before Xcode runs.
