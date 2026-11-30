@@ -21,6 +21,9 @@ jobs:
       - name: Test the core package
         run: swift test --package-path Core
 
+      - name: Check the streaming server
+        run: bash Checks/stream.sh
+
       - name: Reuse an earlier engine build
         id: engine
         uses: actions/cache@v6
