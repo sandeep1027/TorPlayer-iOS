@@ -68,6 +68,9 @@ jobs:
         run: |
           mkdir Payload
           cp -R build/Build/Products/Release-iphoneos/TorPlayerTest.app Payload/
+          # The player library also carries 32-bit code, which no device on iOS 16 can run.
+          vlc=Payload/TorPlayerTest.app/Frameworks/MobileVLCKit.framework/MobileVLCKit
+          lipo "$vlc" -thin arm64 -output "$vlc"
           zip -qry TorPlayerTest-unsigned.ipa Payload
           ls -l TorPlayerTest-unsigned.ipa
 
