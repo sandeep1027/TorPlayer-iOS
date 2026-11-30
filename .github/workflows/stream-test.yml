@@ -1,0 +1,42 @@
+name: Stream while downloading
+
+# Plays an MKV with VLC while the app's engine and server are still fetching it.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Engine/**"
+      - "Checks/**"
+      - "Sources/StreamServer.swift"
+      - ".github/workflows/stream-test.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  play:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Reuse an earlier engine build
+        id: engine
+        uses: actions/cache@v6
+        with:
+          path: Engine/lib/mac
+          key: engine-mac-${{ runner.os }}-${{ hashFiles('Engine/build.sh', 'Engine/CMakeLists.txt', 'Engine/tpengine.*', 'Checks/seeder.cpp') }}
+
+      - name: Build the engine and the seeder for the Mac
+        if: steps.engine.outputs.cache-hit != 'true'
+        run: PLATFORM=mac bash Engine/build.sh
+
+      - name: Install ffmpeg and VLC
+        run: |
+          command -v ffmpeg || brew install ffmpeg
+          brew install --cask vlc
+
+      - name: Play while downloading
+        run: bash Checks/live.sh
