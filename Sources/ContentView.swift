@@ -1,15 +1,20 @@
 import AVKit
+import PhotosUI
 import SwiftUI
 import UIKit
-import UniformTypeIdentifiers
 
 /// A first test on a real iPhone: does the app install and run, and which of
 /// your own video files can Apple's player open?
 struct ContentView: View {
-    @State private var picking = false
+    @State private var pickingFile = false
+    @State private var photo: PhotosPickerItem?
     @State private var player: AVPlayer?
     @State private var copy: URL?
     @State private var message = "No video chosen yet."
+
+    private var version: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+    }
 
     var body: some View {
         ScrollView {
@@ -23,7 +28,7 @@ struct ContentView: View {
                 card {
                     SectionHeading(title: "This device")
                     Text("\(UIDevice.current.systemName) \(UIDevice.current.systemVersion)")
-                    Text("If you can read this, the app was built, signed and installed.")
+                    Text("Test app \(version). If you can read this, it was built, signed and installed.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -31,13 +36,21 @@ struct ContentView: View {
                 card {
                     SectionHeading(title: "Playback test")
                     Button {
-                        picking = true
+                        message = "Opening Files…"
+                        pickingFile = true
                     } label: {
-                        Label("Choose a video", systemImage: "play.rectangle")
+                        Label("Choose from Files", systemImage: "folder")
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(Brand.violet)
+
+                    PhotosPicker(selection: $photo, matching: .videos) {
+                        Label("Choose from Photos", systemImage: "photo.on.rectangle")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(Brand.teal)
 
                     Text(message)
                         .font(.footnote)
@@ -53,14 +66,22 @@ struct ContentView: View {
             .padding(20)
         }
         .background(Brand.background.ignoresSafeArea())
-        // Any file may be picked, so that formats like MKV can be tried too.
-        .fileImporter(isPresented: $picking, allowedContentTypes: [.item]) { result in
-            switch result {
-            case .success(let url):
-                Task { await open(url) }
-            case .failure(let error):
-                message = "Could not pick a file: \(error.localizedDescription)"
-            }
+        .sheet(isPresented: $pickingFile) {
+            DocumentPicker(
+                onPick: { url in
+                    pickingFile = false
+                    Task { await open(url) }
+                },
+                onCancel: {
+                    pickingFile = false
+                    message = "No file was chosen."
+                }
+            )
+            .ignoresSafeArea()
+        }
+        .onChange(of: photo) { item in
+            guard let item else { return }
+            Task { await open(item) }
         }
     }
 
@@ -72,38 +93,44 @@ struct ContentView: View {
     }
 
     @MainActor
+    private func open(_ item: PhotosPickerItem) async {
+        message = "Copying the video from Photos…"
+        do {
+            guard let movie = try await item.loadTransferable(type: PickedMovie.self) else {
+                message = "Photos did not hand over a video."
+                return
+            }
+            await open(movie.url)
+        } catch {
+            message = "Could not read the video from Photos: \(error.localizedDescription)"
+        }
+        // So that choosing the same video again is noticed.
+        photo = nil
+    }
+
+    /// [url] is a copy inside the app.
+    @MainActor
     private func open(_ url: URL) async {
         player?.pause()
         player = nil
-        message = "Opening \(url.lastPathComponent)…"
+        // Keep only one copy, so that tests do not fill the phone.
+        if let copy, copy != url {
+            try? FileManager.default.removeItem(at: copy)
+        }
+        copy = url
+        let name = url.lastPathComponent
+        message = "Opening \(name)…"
         do {
-            let local = try copyIntoApp(url)
-            let asset = AVURLAsset(url: local)
+            let asset = AVURLAsset(url: url)
             guard try await asset.load(.isPlayable) else {
-                message = "Apple's player cannot play \(url.lastPathComponent)."
+                message = "Apple's player cannot play \(name)."
                 return
             }
             player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
             player?.play()
-            message = "Playing \(url.lastPathComponent)."
+            message = "Playing \(name)."
         } catch {
-            message = "Apple's player cannot open \(url.lastPathComponent): \(error.localizedDescription)"
+            message = "Apple's player cannot open \(name): \(error.localizedDescription)"
         }
-    }
-
-    /// Files picked elsewhere can only be read for a moment, so keep one copy.
-    private func copyIntoApp(_ url: URL) throws -> URL {
-        let allowed = url.startAccessingSecurityScopedResource()
-        defer {
-            if allowed { url.stopAccessingSecurityScopedResource() }
-        }
-        if let copy {
-            try? FileManager.default.removeItem(at: copy)
-        }
-        let target = FileManager.default.temporaryDirectory.appendingPathComponent(url.lastPathComponent)
-        try? FileManager.default.removeItem(at: target)
-        try FileManager.default.copyItem(at: url, to: target)
-        copy = target
-        return target
     }
 }
