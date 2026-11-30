@@ -4,6 +4,7 @@ import UIKit
 
 struct SearchView: View {
     @StateObject private var model = SearchModel()
+    @EnvironmentObject private var downloads: Downloads
     @State private var chosen: TorrentResult?
 
     var body: some View {
@@ -69,7 +70,7 @@ struct SearchView: View {
                     Label("Filters", systemImage: "slider.horizontal.3")
                 }
             }
-            .sheet(item: $chosen) { ResultDetail(result: $0) }
+            .sheet(item: $chosen) { ResultDetail(result: $0).environmentObject(downloads) }
             .onAppear { model.startOnce() }
         }
     }
@@ -136,9 +137,10 @@ struct ResultRow: View {
     }
 }
 
-/// What is known about a result. Downloading comes with the torrent engine.
+/// What is known about a result, and what can be done with it.
 struct ResultDetail: View {
     let result: TorrentResult
+    @EnvironmentObject private var downloads: Downloads
     @Environment(\.openURL) private var openURL
     @State private var note = ""
 
@@ -154,13 +156,26 @@ struct ResultDetail: View {
                     .textSelection(.enabled)
 
                 Button {
+                    note = downloads.add(result.magnet, name: result.name)
+                } label: {
+                    Label(
+                        downloads.contains(result.infoHash) ? "In Downloads" : "Download",
+                        systemImage: "arrow.down.circle"
+                    )
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Brand.violet)
+                .disabled(downloads.contains(result.infoHash))
+
+                Button {
                     UIPasteboard.general.string = result.magnet
                     note = "Magnet link copied."
                 } label: {
                     Label("Copy magnet link", systemImage: "doc.on.doc")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.bordered)
                 .tint(Brand.violet)
 
                 Button {
@@ -175,7 +190,7 @@ struct ResultDetail: View {
                 .buttonStyle(.bordered)
                 .tint(Brand.teal)
 
-                Text(note.isEmpty ? "TorPlayer for iOS cannot download torrents yet." : note)
+                Text(note.isEmpty ? "Keep TorPlayer open while it downloads." : note)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

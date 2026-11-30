@@ -3,14 +3,22 @@ import SwiftUI
 struct RootView: View {
     @AppStorage("acceptedNotice") private var accepted = false
 
+    @StateObject private var downloads = Downloads()
+    @Environment(\.scenePhase) private var phase
+
     var body: some View {
         TabView {
             SearchView()
                 .tabItem { Label("Search", systemImage: "magnifyingglass") }
-            TorrentView()
-                .tabItem { Label("Torrent", systemImage: "arrow.down.circle") }
+            DownloadsView()
+                .tabItem { Label("Downloads", systemImage: "arrow.down.circle") }
             PlayerTestView()
                 .tabItem { Label("Play", systemImage: "play.rectangle") }
+        }
+        .environmentObject(downloads)
+        .onAppear { downloads.start() }
+        .onChange(of: phase) { now in
+            if now == .background { downloads.saveForLater() }
         }
         .alert("Before you start", isPresented: .constant(!accepted)) {
             Button("I understand") { accepted = true }
