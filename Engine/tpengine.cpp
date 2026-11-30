@@ -244,9 +244,12 @@ extern "C" void tp_stream(TPSession *session, const char *key, int index, long l
         if (size <= 0 || offset < 0 || offset >= size) return;
         const int piece = pieceAt(files, file, offset);
         const int last = pieceAt(files, file, size - 1);
-        // About 4 MB ahead, but a few pieces even when they are large.
-        const int window = std::max(4, std::min(32, 4 * 1024 * 1024 / files.piece_length()));
-        const int step = 500; // milliseconds between deadlines
+        // About 8 MB ahead, but a few pieces even when they are large.
+        const int window = std::max(4, std::min(64, 8 * 1024 * 1024 / files.piece_length()));
+        // Milliseconds between deadlines. libtorrent paces its requests to meet
+        // them, so a long step would hold the download back to the player's speed
+        // or below it. These ask for each piece as soon as it can be had.
+        const int step = 20;
 
         const std::lock_guard<std::mutex> guard(session->lock);
         Reading &now = session->reading[key];
@@ -254,7 +257,9 @@ extern "C" void tp_stream(TPSession *session, const char *key, int index, long l
             now.file = index;
             now.piece = -1;
             handle.set_flags(lt::torrent_flags::sequential_download);
-            handle.file_priority(file, lt::top_priority);
+            // Not top priority: libtorrent picks top priority pieces first and in
+            // random order, which would undo downloading in sequence.
+            handle.file_priority(file, lt::default_priority);
             // Players look for the index of a video at its end.
             handle.set_piece_deadline(lt::piece_index_t{last}, step * 2);
         }

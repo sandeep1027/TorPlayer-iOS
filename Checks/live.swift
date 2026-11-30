@@ -123,7 +123,8 @@ while player.isRunning {
     var status = TPStatus()
     _ = tp_status(session, key, &status)
     if seconds % 5 == 0 { log.say("downloaded \(Int(status.progress * 100))% at \(status.downloadRate / 1000) kB/s") }
-    if Date().timeIntervalSince(began) > 75 { break }
+    // Starting up and 15 seconds of film; more means the player kept waiting.
+    if Date().timeIntervalSince(began) > 35 { break }
 }
 let took = Date().timeIntervalSince(began)
 var status = TPStatus()
