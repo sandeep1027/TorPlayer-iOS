@@ -32,7 +32,7 @@ final class Saved: ObservableObject {
 
     // MARK: Watch progress
 
-    static func key(_ id: String, _ video: Int) -> String { "\(id)/\(video)" }
+    nonisolated static func key(_ id: String, _ video: Int) -> String { "\(id)/\(video)" }
 
     var progress: [String: WatchProgress] { contents.progress }
 
