@@ -19,7 +19,7 @@ private final class FakeWeb: WebClient, @unchecked Sendable {
     }
 }
 
-private let hash = String(repeating: "a", count: 40)
+private let sample = String(repeating: "a", count: 40)
 
 final class ServiceTests: XCTestCase {
     func testReadsAFilmFromTmdb() async throws {
@@ -63,7 +63,7 @@ final class ServiceTests: XCTestCase {
             "/requestdl": #"{"success":true,"data":"https://cdn.example/a.mkv"}"#,
         ])
         let client = DebridClient(provider: .torbox, token: "t", web: web, pause: {})
-        let torrent = try await client.resolve("magnet:?xt=urn:btih:\(hash)")
+        let torrent = try await client.resolve("magnet:?xt=urn:btih:\(sample)")
         XCTAssertEqual(torrent.files.map(\.name), ["a.mkv"])
         let link = try await client.link(torrent, torrent.files[0])
         XCTAssertEqual(link, "https://cdn.example/a.mkv")
@@ -78,7 +78,7 @@ final class ServiceTests: XCTestCase {
             "/unrestrict/link": #"{"download":"https://cdn.example/a.mkv"}"#,
         ])
         let client = DebridClient(provider: .realDebrid, token: "t", web: web, pause: {})
-        let torrent = try await client.resolve("magnet:?xt=urn:btih:\(hash)")
+        let torrent = try await client.resolve("magnet:?xt=urn:btih:\(sample)")
         XCTAssertEqual(torrent.files.map(\.path), ["a.mkv"])
         let link = try await client.link(torrent, torrent.files[0])
         XCTAssertEqual(link, "https://cdn.example/a.mkv")
@@ -119,10 +119,10 @@ final class FollowingTests: XCTestCase {
     }
 
     func testReadsMagnetsFromAFeed() {
-        let xml = "<rss><item><title><![CDATA[A &amp; B]]></title><link>magnet:?xt=urn:btih:\(hash)&amp;dn=x</link></item><item><title>No link</title></item></rss>"
+        let xml = "<rss><item><title><![CDATA[A &amp; B]]></title><link>magnet:?xt=urn:btih:\(sample)&amp;dn=x</link></item><item><title>No link</title></item></rss>"
         let items = parseFeed(xml)
         XCTAssertEqual(items.map(\.title), ["A & B"])
-        XCTAssertEqual(items.first?.infoHash, hash)
+        XCTAssertEqual(items.first?.infoHash, sample)
     }
 
     func testWaitsBetweenChecks() {

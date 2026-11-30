@@ -110,7 +110,7 @@ struct HomeView: View {
     }
 
     @ViewBuilder
-    private func shelf(_ title: String, _ items: [DownloadItem]) -> some View {
+    private func shelf(_ title: LocalizedStringKey, _ items: [DownloadItem]) -> some View {
         if !items.isEmpty {
             Section {
                 ForEach(items) { item in

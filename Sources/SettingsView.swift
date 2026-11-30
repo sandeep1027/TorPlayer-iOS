@@ -38,10 +38,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Downloads")
                 } footer: {
-                    Text(
-                        "Wi-Fi only also holds downloads back on a personal hotspot and in Low Data Mode. "
-                            + "Searches still use any connection."
-                    )
+                    Text("Wi-Fi only also holds downloads back on a personal hotspot and in Low Data Mode. Searches still use any connection.")
                 }
                 .listRowBackground(Brand.card)
 
@@ -77,11 +74,7 @@ struct SettingsView: View {
 
                 Section("About") {
                     Text("TorPlayer \(version) · libtorrent \(String(cString: tp_version()))")
-                    Text(
-                        "TorPlayer does not host or index content. Downloading copyrighted material may "
-                            + "be illegal where you live, and others in a swarm can see your IP address. "
-                            + "It is not affiliated with the Tor Project and does not use the Tor network."
-                    )
+                    Text("TorPlayer does not host or index content. Downloading copyrighted material may be illegal where you live, and others in a swarm can see your IP address. It is not affiliated with the Tor Project and does not use the Tor network.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     Text("Videos Apple's player cannot open use VideoLAN's MobileVLCKit (LGPL 2.1).")
@@ -151,10 +144,7 @@ private struct ServicesSection: View {
         } header: {
             Text("Online services")
         } footer: {
-            Text(
-                "Each needs your own key. Keys stay in this device's Keychain and are left out of backups. "
-                    + "This product uses the TMDB API but is not endorsed or certified by TMDB."
-            )
+            Text("Each needs your own key. Keys stay in this device's Keychain and are left out of backups. This product uses the TMDB API but is not endorsed or certified by TMDB.")
         }
         .listRowBackground(Brand.card)
     }
@@ -207,10 +197,7 @@ private struct NetworkSection: View {
         } header: {
             Text("Network")
         } footer: {
-            Text(
-                "Looks site names up with the service you choose, which then sees those names. It covers "
-                    + "searches, posters and accounts, not the in-app browser or torrent traffic."
-            )
+            Text("Looks site names up with the service you choose, which then sees those names. It covers searches, posters and accounts, not the in-app browser or torrent traffic.")
         }
         .listRowBackground(Brand.card)
         .onChange(of: dns) { _ in EncryptedDNS.apply() }

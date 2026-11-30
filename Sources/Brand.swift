@@ -41,7 +41,7 @@ struct LogoMark: View {
 }
 
 struct SectionHeading: View {
-    let title: String
+    let title: LocalizedStringKey
 
     var body: some View {
         HStack(spacing: 8) {

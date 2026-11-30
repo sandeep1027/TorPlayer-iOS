@@ -71,11 +71,7 @@ struct RootView: View {
         .alert("Before you start", isPresented: .constant(!accepted)) {
             Button("I understand") { accepted = true }
         } message: {
-            Text(
-                "TorPlayer searches public torrent indexes. It does not host or index content. "
-                    + "Downloading copyrighted material may be illegal where you live; you are "
-                    + "responsible for what you download and share."
-            )
+            Text("TorPlayer searches public torrent indexes. It does not host or index content. Downloading copyrighted material may be illegal where you live; you are responsible for what you download and share.")
         }
     }
 }

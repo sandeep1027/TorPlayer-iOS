@@ -406,10 +406,11 @@ final class Downloads: ObservableObject {
             guard tp_status(session, item.id, &found) == 1 else { continue }
             let state = Int(found.state)
             let described = names.indices.contains(state) ? names[state] : "State \(state)"
+            let doing = item.paused
+                ? "Paused"
+                : waitingForWifi ? "Waiting for Wi-Fi" : waiting.contains(item.id) ? "Queued" : described
             status[item.id] = DownloadStatus(
-                state: item.paused
-                    ? "Paused"
-                    : waitingForWifi ? "Waiting for Wi-Fi" : waiting.contains(item.id) ? "Queued" : described,
+                state: NSLocalizedString(doing, comment: "What a download is doing"),
                 progress: Double(found.progress),
                 downloaded: found.downloaded,
                 rate: Int64(found.downloadRate),

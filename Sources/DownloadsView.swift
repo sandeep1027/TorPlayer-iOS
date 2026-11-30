@@ -47,10 +47,7 @@ struct DownloadsView: View {
                 .onMove { downloads.move(from: $0, to: $1) }
                 DirectSection()
                 Section {
-                    Text(
-                        "Keep TorPlayer open while downloading: iOS pauses apps in the background. "
-                            + "Others in a swarm can see your IP address."
-                    )
+                    Text("Keep TorPlayer open while downloading: iOS pauses apps in the background. Others in a swarm can see your IP address.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     if !downloads.notice.isEmpty {

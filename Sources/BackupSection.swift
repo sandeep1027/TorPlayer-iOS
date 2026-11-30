@@ -44,10 +44,7 @@ struct BackupSection: View {
         } header: {
             Text("Backup")
         } footer: {
-            Text(
-                "Holds downloads, search history, saved searches, favourites, watch progress and "
-                    + "settings, but not the downloaded files. Backups from the Android app cannot be read."
-            )
+            Text("Holds downloads, search history, saved searches, favourites, watch progress and settings, but not the downloaded files. Backups from the Android app cannot be read.")
         }
         .listRowBackground(Brand.card)
     }
