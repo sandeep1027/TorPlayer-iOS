@@ -14,12 +14,23 @@ permissions:
 jobs:
   build:
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
 
       - name: Test the core package
         run: swift test --package-path Core
+
+      - name: Reuse an earlier engine build
+        id: engine
+        uses: actions/cache@v6
+        with:
+          path: Engine/lib
+          key: engine-${{ runner.os }}-${{ hashFiles('Engine/build.sh', 'Engine/CMakeLists.txt', 'Engine/tpengine.*') }}
+
+      - name: Build the torrent engine
+        if: steps.engine.outputs.cache-hit != 'true'
+        run: bash Engine/build.sh
 
       - name: Install XcodeGen
         run: brew install xcodegen

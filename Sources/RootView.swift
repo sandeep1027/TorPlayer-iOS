@@ -7,6 +7,8 @@ struct RootView: View {
         TabView {
             SearchView()
                 .tabItem { Label("Search", systemImage: "magnifyingglass") }
+            TorrentView()
+                .tabItem { Label("Torrent", systemImage: "arrow.down.circle") }
             PlayerTestView()
                 .tabItem { Label("Play", systemImage: "play.rectangle") }
         }

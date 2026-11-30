@@ -2,12 +2,13 @@
 
 An early iOS version of [TorPlayer](https://github.com/sandeep1027/TorApp), built without a Mac or an Xcode download and installed by sideloading.
 
-It can search the same public indexes as the Android app and play your own MP4 and MOV files. It **cannot download or stream torrents yet**, and Apple's player does not open MKV.
+It can search the same public indexes as the Android app and play your own MP4 and MOV files. A **Torrent** tab tests the engine by downloading one freely licensed film; downloading other results and streaming are not there yet, and Apple's player does not open MKV.
 
 | Folder | Contents |
 |---|---|
 | `Core` | Search sources, magnet links, sorting and formatting in Swift, with tests (`swift test --package-path Core`) |
 | `Sources` | The SwiftUI app |
+| `Engine` | A C++ wrapper around [libtorrent](https://libtorrent.org) (BSD licence), built with Boost headers by `Engine/build.sh` on the build machine |
 
 ## Build
 

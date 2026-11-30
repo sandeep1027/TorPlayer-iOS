@@ -16,10 +16,14 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.torplayer.iostest
         PRODUCT_NAME: TorPlayerTest
-        MARKETING_VERSION: "0.3"
-        CURRENT_PROJECT_VERSION: "3"
+        MARKETING_VERSION: "0.4"
+        CURRENT_PROJECT_VERSION: "4"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
+        # The torrent engine, built by Engine/build.sh before Xcode runs.
+        SWIFT_OBJC_BRIDGING_HEADER: Engine/tpengine.h
+        LIBRARY_SEARCH_PATHS: $(PROJECT_DIR)/Engine/lib
+        OTHER_LDFLAGS: -lTorrentEngine -lc++ -framework CoreFoundation -framework SystemConfiguration
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: TorPlayer
         INFOPLIST_KEY_UILaunchScreen_Generation: YES

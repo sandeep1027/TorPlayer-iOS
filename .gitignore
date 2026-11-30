@@ -1,0 +1,5 @@
+Engine/work/
+Engine/lib/
+dist/
+.build/
+*.xcodeproj
