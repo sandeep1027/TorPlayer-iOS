@@ -22,7 +22,27 @@ final class Log: @unchecked Sendable {
             say("player reads from byte \(offset) (\(offset * 100 / max(size, 1))%)")
         }
         last = offset
+        if Date().timeIntervalSince(reported) > 3 {
+            reported = Date()
+            say("player is at \(offset * 100 / max(size, 1))%")
+        }
     }
+
+    /// Reports how long the player had to wait for data.
+    func answered(_ offset: Int64, _ ready: Int64) {
+        lock.lock()
+        defer { lock.unlock() }
+        if ready <= 0 {
+            if waitingSince == nil { waitingSince = Date() }
+        } else if let since = waitingSince {
+            waitingSince = nil
+            let waited = Date().timeIntervalSince(since)
+            if waited > 1 { say(String(format: "waited %.1f s for byte %lld", waited, offset)) }
+        }
+    }
+
+    private var reported = Date.distantPast
+    private var waitingSince: Date?
 }
 
 let arguments = CommandLine.arguments
@@ -64,7 +84,11 @@ let server = StreamServer()
 let source = StreamServer.Source(
     file: URL(fileURLWithPath: folder + "/" + path),
     size: size,
-    available: { offset, limit in tp_available(session, key, 0, offset, limit) },
+    available: { offset, limit in
+        let ready = tp_available(session, key, 0, offset, limit)
+        log.answered(offset, ready)
+        return ready
+    },
     wanted: { offset in
         log.asked(offset, size)
         tp_stream(session, key, 0, offset)
