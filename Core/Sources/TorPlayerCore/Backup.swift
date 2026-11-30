@@ -43,6 +43,9 @@ public struct Backup: Codable, Equatable, Sendable {
     public var saved: SavedContents
     public var numbers: [String: Int]
     public var switches: [String: Bool]
+    /// Absent from older backups, which then leave the present ones alone.
+    public var texts: [String: String]?
+    public var rules: [WatchRule]?
 
     public init(
         downloads: [BackupDownload], saved: SavedContents,

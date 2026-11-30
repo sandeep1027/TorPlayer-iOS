@@ -41,6 +41,14 @@ struct RootView: View {
         .environmentObject(downloads)
         .environmentObject(saved)
         .onAppear { downloads.start() }
+        .task {
+            // Watch rules run while the app is open.
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                if accepted { await Watchlist.shared.checkDue(downloads) }
+                try? await Task.sleep(nanoseconds: 55_000_000_000)
+            }
+        }
         .onChange(of: phase) { now in
             if now == .background { downloads.saveForLater() }
         }

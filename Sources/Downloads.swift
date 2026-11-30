@@ -44,8 +44,13 @@ enum SettingKey {
     /// How many downloads run at once; 0 means no limit.
     static let atOnce = "atOnce"
 
+    static let debrid = "debrid"
+    static let dns = "dns"
+    static let dnsAddress = "dnsAddress"
+
     static let numbers = [downloadLimit, uploadLimit, atOnce]
-    static let switches = [wifiOnly, keepSharing, keepAwake, aliveOnly]
+    static let switches = [wifiOnly, keepSharing, keepAwake, aliveOnly, debrid]
+    static let texts = [dns, dnsAddress]
 }
 
 @MainActor
@@ -62,6 +67,8 @@ final class Downloads: ObservableObject {
     private let server = StreamServer()
     /// What the engine was last told about each torrent: paused or not.
     private var told: [String: Bool] = [:]
+    /// Bytes each torrent had moved at the last look.
+    private var counted: [String: (received: Int64, sent: Int64)] = [:]
     /// Until when a "finished" answer may predate a change of files.
     private var settling: [String: Date] = [:]
     private let network = NWPathMonitor()
@@ -283,6 +290,7 @@ final class Downloads: ObservableObject {
         items.removeAll { $0.id == item.id }
         status[item.id] = nil
         told[item.id] = nil
+        counted[item.id] = nil
         applyHolds()
         save()
         keepAwake()
@@ -345,6 +353,7 @@ final class Downloads: ObservableObject {
         }
         tp_save_resume(session)
         save()
+        StatsStore.shared.flush()
         Task {
             try? await Task.sleep(nanoseconds: 2_000_000_000)
             tp_pump(session)
@@ -427,6 +436,7 @@ final class Downloads: ObservableObject {
                 save()
             }
         }
+        countTraffic()
         // A finished download frees a place in the queue.
         applyHolds()
         ticks += 1
@@ -435,6 +445,21 @@ final class Downloads: ObservableObject {
             save()
         }
         keepAwake()
+    }
+
+    private func countTraffic() {
+        guard let session else { return }
+        var moved = Traffic()
+        for id in told.keys {
+            var found = TPStatus()
+            guard tp_status(session, id, &found) == 1 else { continue }
+            let before = counted[id] ?? (0, 0)
+            // A smaller number means the torrent was added again.
+            moved.downloaded += found.received >= before.received ? found.received - before.received : found.received
+            moved.uploaded += found.sent >= before.sent ? found.sent - before.sent : found.sent
+            counted[id] = (found.received, found.sent)
+        }
+        StatsStore.shared.add(moved)
     }
 
     private func files(of id: String) -> [VideoEntry] {

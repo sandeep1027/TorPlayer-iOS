@@ -184,12 +184,31 @@ struct ResultDetail: View {
     @Environment(\.openURL) private var openURL
     @State private var note = ""
     @State private var watching: Watching?
+    @State private var debrid = false
+    @ObservedObject var metadata = Metadata.shared
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text(cleanText(result.name))
                     .font(.title3.bold())
+                if result.isWatchable {
+                    HStack(alignment: .top, spacing: 12) {
+                        if metadata.info(result.name) != nil { Poster(title: result.name, width: 90) }
+                        if let info = metadata.info(result.name) {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("\(info.title) \(info.year)").font(.headline)
+                                if info.rating > 0 {
+                                    Label(String(format: "%.1f / 10", info.rating), systemImage: "star.fill")
+                                        .font(.footnote)
+                                        .foregroundStyle(Brand.teal)
+                                }
+                                Text(info.overview).font(.footnote).lineLimit(8)
+                            }
+                        }
+                    }
+                    .task { await metadata.lookup(result.name) }
+                }
                 Text("\(sourceName(result.source)) · \(details(result)) · \(result.leechers) leechers")
                     .foregroundStyle(.secondary)
                 Text(result.infoHash)
@@ -220,6 +239,26 @@ struct ResultDetail: View {
                 .buttonStyle(.borderedProminent)
                 .tint(Brand.violet)
                 .disabled(downloads.contains(result.infoHash))
+
+                if !DebridProvider.configured.isEmpty {
+                    Button { debrid = true } label: {
+                        Label("Get through debrid", systemImage: "cloud")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(Brand.teal)
+                }
+
+                if parseReleaseName(result.name).episode != nil {
+                    Button {
+                        note = Watchlist.shared.follow(result.name)
+                    } label: {
+                        Label("Follow series", systemImage: "bell")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(Brand.teal)
+                }
 
                 Button {
                     UIPasteboard.general.string = result.magnet
@@ -252,6 +291,7 @@ struct ResultDetail: View {
         }
         .background(Brand.background.ignoresSafeArea())
         .presentationDetents([.medium, .large])
+        .sheet(isPresented: $debrid) { DebridView(magnet: result.magnet, name: result.name) }
         .fullScreenCover(item: $watching) { target in
             WatchView(id: target.id)
                 .environmentObject(downloads)

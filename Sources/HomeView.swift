@@ -79,6 +79,15 @@ struct HomeView: View {
                     .listRowBackground(Brand.card)
                 }
 
+                Section {
+                    NavigationLink {
+                        FollowingView()
+                    } label: {
+                        Label("Following and calendar", systemImage: "bell")
+                    }
+                }
+                .listRowBackground(Brand.card)
+
                 shelf("Favourites", downloads.recent.filter { saved.isFavourite($0.id) })
                 shelf("Recently added", Array(downloads.recent.prefix(5)))
 
@@ -131,18 +140,4 @@ struct HomeView: View {
 struct Watching: Identifiable {
     let id: String
     var video: Int?
-}
-
-/// A tile with the first letter of the title, standing in for artwork.
-struct Poster: View {
-    let title: String
-
-    var body: some View {
-        Text(parseReleaseName(title).title.prefix(1).uppercased())
-            .font(.title2.bold())
-            .foregroundStyle(Brand.teal)
-            .frame(width: 44, height: 60)
-            .background(Brand.background, in: RoundedRectangle(cornerRadius: 8))
-            .accessibilityHidden(true)
-    }
 }

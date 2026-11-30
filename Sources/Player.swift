@@ -131,6 +131,7 @@ final class VLCModel: ObservableObject {
     @Published private(set) var subtitles: [Track] = []
     @Published private(set) var chosenAudio: Int32 = -1
     @Published private(set) var chosenSubtitle: Int32 = -1
+    @Published private(set) var rate: Float = 1
     private var watching: Task<Void, Never>?
     private var record: (Double, Double, Bool) -> Void = { _, _, _ in }
     private var moved = Date()
@@ -202,6 +203,15 @@ final class VLCModel: ObservableObject {
     func chooseAudio(_ id: Int32) {
         player.currentAudioTrackIndex = id
         chosenAudio = id
+    }
+
+    func addSubtitle(_ file: URL) {
+        _ = player.addPlaybackSlave(file, type: .subtitle, enforce: true)
+    }
+
+    func setRate(_ value: Float) {
+        player.rate = value
+        rate = value
     }
 
     func chooseSubtitle(_ id: Int32) {
@@ -287,6 +297,8 @@ private struct VLCPlayerView: View {
     @State private var controls = true
     /// Where the finger is while the slider is being dragged.
     @State private var dragging: Double?
+    @State private var searchingSubtitles = false
+    @State private var pickingSubtitle = false
 
     var body: some View {
         ZStack {
@@ -316,6 +328,19 @@ private struct VLCPlayerView: View {
             if now != .active { model.pause() }
         }
         .onDisappear { model.stop() }
+        .sheet(isPresented: $searchingSubtitles) {
+            SubtitleSearchView(title: video.title) { model.addSubtitle($0) }
+        }
+        .sheet(isPresented: $pickingSubtitle) {
+            DocumentPicker(
+                onPick: { url in
+                    pickingSubtitle = false
+                    model.addSubtitle(url)
+                },
+                onCancel: { pickingSubtitle = false }
+            )
+            .ignoresSafeArea()
+        }
     }
 
     private var top: some View {
@@ -329,10 +354,65 @@ private struct VLCPlayerView: View {
             if model.audio.count > 2 {
                 trackMenu("Audio", "waveform", model.audio, model.chosenAudio, model.chooseAudio)
             }
-            if !model.subtitles.isEmpty {
-                trackMenu("Subtitles", "captions.bubble", model.subtitles, model.chosenSubtitle, model.chooseSubtitle)
-            }
+            speedMenu
+            subtitleMenu
         }
+    }
+
+    private var speedMenu: some View {
+        Menu {
+            ForEach([Float(0.5), 0.75, 1, 1.25, 1.5, 2], id: \.self) { speed in
+                Button {
+                    model.setRate(speed)
+                } label: {
+                    if speed == model.rate {
+                        Label("\(speed.formatted())x", systemImage: "checkmark")
+                    } else {
+                        Text("\(speed.formatted())x")
+                    }
+                }
+            }
+        } label: {
+            menuIcon("speedometer")
+        }
+        .accessibilityLabel("Speed")
+    }
+
+    private var subtitleMenu: some View {
+        Menu {
+            ForEach(model.subtitles) { track in
+                Button {
+                    model.chooseSubtitle(track.id)
+                } label: {
+                    if track.id == model.chosenSubtitle {
+                        Label(track.name, systemImage: "checkmark")
+                    } else {
+                        Text(track.name)
+                    }
+                }
+            }
+            Button {
+                model.pause()
+                searchingSubtitles = true
+            } label: {
+                Label("Search online", systemImage: "magnifyingglass")
+            }
+            Button {
+                model.pause()
+                pickingSubtitle = true
+            } label: {
+                Label("Open subtitle file", systemImage: "folder")
+            }
+        } label: {
+            menuIcon("captions.bubble")
+        }
+        .accessibilityLabel("Subtitles")
+    }
+
+    private func menuIcon(_ name: String) -> some View {
+        Image(systemName: name)
+            .frame(width: 44, height: 44)
+            .background(.black.opacity(0.6), in: Circle())
     }
 
     private var bottom: some View {

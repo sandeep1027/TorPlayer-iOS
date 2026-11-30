@@ -64,6 +64,15 @@ struct SettingsView: View {
                 }
                 .listRowBackground(Brand.card)
 
+                ServicesSection()
+
+                NetworkSection()
+
+                Section {
+                    NavigationLink("Statistics") { StatisticsView() }
+                }
+                .listRowBackground(Brand.card)
+
                 BackupSection()
 
                 Section("About") {
@@ -116,5 +125,95 @@ struct SettingsView: View {
         if let url = URL(string: address) {
             Link(title, destination: url)
         }
+    }
+}
+
+/// The person's own keys for the optional online services.
+private struct ServicesSection: View {
+    @AppStorage(SettingKey.debrid) private var debrid = false
+    @State private var tmdb = Secret.tmdb.value
+    @State private var subtitles = Secret.openSubtitles.value
+    @State private var torbox = Secret.torbox.value
+    @State private var realDebrid = Secret.realDebrid.value
+    @State private var message = ""
+
+    var body: some View {
+        Section {
+            key("TMDB key", $tmdb, .tmdb)
+            key("OpenSubtitles key", $subtitles, .openSubtitles)
+            Toggle("Debrid services", isOn: $debrid)
+            if debrid {
+                key("TorBox token", $torbox, .torbox)
+                key("Real-Debrid token", $realDebrid, .realDebrid)
+                Button("Check debrid accounts") { check() }
+            }
+            if !message.isEmpty { Text(message).font(.footnote) }
+        } header: {
+            Text("Online services")
+        } footer: {
+            Text(
+                "Each needs your own key. Keys stay in this device's Keychain and are left out of backups. "
+                    + "This product uses the TMDB API but is not endorsed or certified by TMDB."
+            )
+        }
+        .listRowBackground(Brand.card)
+    }
+
+    private func key(_ title: LocalizedStringKey, _ text: Binding<String>, _ secret: Secret) -> some View {
+        SecureField(title, text: text)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .onChange(of: text.wrappedValue) { value in
+                secret.set(value)
+                if secret == .tmdb { Metadata.shared.forgetFailures() }
+            }
+    }
+
+    private func check() {
+        message = "Checking…"
+        Task {
+            var lines: [String] = []
+            for provider in DebridProvider.configured {
+                let client = DebridClient(provider: provider, token: provider.secret.value, web: URLSessionClient())
+                do {
+                    lines.append("\(provider.label): \(try await client.account())")
+                } catch {
+                    lines.append("\(provider.label): \(error.localizedDescription)")
+                }
+            }
+            message = lines.isEmpty ? "No token entered." : lines.joined(separator: "\n")
+        }
+    }
+}
+
+private struct NetworkSection: View {
+    @AppStorage(SettingKey.dns) private var dns = ""
+    @AppStorage(SettingKey.dnsAddress) private var address = ""
+
+    var body: some View {
+        Section {
+            Picker("Encrypted DNS", selection: $dns) {
+                ForEach(EncryptedDNS.providers, id: \.key) { Text($0.label).tag($0.key) }
+            }
+            if dns == "custom" {
+                TextField("https://…/dns-query", text: $address)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                if EncryptedDNS.address(address) == nil {
+                    Text("Enter an https address.").font(.footnote).foregroundStyle(.red)
+                }
+            }
+        } header: {
+            Text("Network")
+        } footer: {
+            Text(
+                "Looks site names up with the service you choose, which then sees those names. It covers "
+                    + "searches, posters and accounts, not the in-app browser or torrent traffic."
+            )
+        }
+        .listRowBackground(Brand.card)
+        .onChange(of: dns) { _ in EncryptedDNS.apply() }
+        .onChange(of: address) { _ in EncryptedDNS.apply() }
     }
 }

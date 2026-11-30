@@ -62,9 +62,15 @@ struct BackupSection: View {
         for key in SettingKey.switches where defaults.object(forKey: key) != nil {
             switches[key] = defaults.bool(forKey: key)
         }
-        let backup = Backup(
+        var texts: [String: String] = [:]
+        for key in SettingKey.texts {
+            texts[key] = defaults.string(forKey: key)
+        }
+        var backup = Backup(
             downloads: downloads.backup(), saved: saved.contents, numbers: numbers, switches: switches
         )
+        backup.texts = texts
+        backup.rules = Watchlist.shared.rules
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("TorPlayer-backup.json")
         do {
             try backup.encoded().write(to: file, options: .atomic)
@@ -93,6 +99,11 @@ struct BackupSection: View {
         for (key, value) in backup.switches where SettingKey.switches.contains(key) {
             defaults.set(value, forKey: key)
         }
+        for (key, value) in backup.texts ?? [:] where SettingKey.texts.contains(key) {
+            defaults.set(value, forKey: key)
+        }
+        EncryptedDNS.apply()
+        if let rules = backup.rules { Watchlist.shared.replace(with: rules) }
         saved.replace(with: backup.saved)
         let count = downloads.restore(backup.downloads)
         downloads.applySettings()

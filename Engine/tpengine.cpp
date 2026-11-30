@@ -86,7 +86,7 @@ extern "C" const char *tp_version(void) { return lt::version(); }
 extern "C" TPSession *tp_create(const char *savePath, const char *resumePath) {
     try {
         lt::settings_pack pack;
-        pack.set_str(lt::settings_pack::user_agent, "TorPlayer/0.8 libtorrent/" LIBTORRENT_VERSION);
+        pack.set_str(lt::settings_pack::user_agent, "TorPlayer/0.9 libtorrent/" LIBTORRENT_VERSION);
         // These need multicast, which iOS restricts.
         pack.set_bool(lt::settings_pack::enable_lsd, false);
         pack.set_bool(lt::settings_pack::enable_upnp, false);
@@ -170,6 +170,8 @@ extern "C" int tp_status(TPSession *session, const char *key, TPStatus *status) 
         status->downloadRate = found.download_payload_rate;
         status->peers = found.num_peers;
         status->seeds = found.num_seeds;
+        status->received = found.total_payload_download;
+        status->sent = found.total_payload_upload;
         copyText(found.name, status->name, sizeof(status->name));
         if (found.errc) copyText(found.errc.message(), status->error, sizeof(status->error));
         return 1;

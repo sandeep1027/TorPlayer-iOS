@@ -21,6 +21,8 @@ typedef struct {
     int downloadRate; // bytes per second
     int peers;
     int seeds;
+    long long received; // bytes of file data since the app started
+    long long sent;
     char name[256];
     char error[256];
 } TPStatus;

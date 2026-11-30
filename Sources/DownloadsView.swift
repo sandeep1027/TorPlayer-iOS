@@ -45,6 +45,7 @@ struct DownloadsView: View {
                         }
                 }
                 .onMove { downloads.move(from: $0, to: $1) }
+                DirectSection()
                 Section {
                     Text(
                         "Keep TorPlayer open while downloading: iOS pauses apps in the background. "
