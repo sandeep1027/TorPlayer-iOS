@@ -44,6 +44,8 @@ void tp_set_paused(TPSession *session, const char *key, int paused);
 // 0 until the file list is known.
 int tp_file_count(TPSession *session, const char *key);
 int tp_file(TPSession *session, const char *key, int index, TPFile *file);
+// Whether a file is to be downloaded.
+void tp_set_wanted(TPSession *session, const char *key, int index, int wanted);
 // Fetches a file for watching: the pieces from offset onwards come first.
 void tp_stream(TPSession *session, const char *key, int index, long long offset);
 // How many bytes of the file are on disk from offset onwards, up to limit.

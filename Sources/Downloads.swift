@@ -18,6 +18,8 @@ struct DownloadItem: Codable, Identifiable, Equatable {
     var videos: [VideoEntry]?
     /// Unix seconds.
     var added: Int64?
+    /// Files left out of the download.
+    var skipped: [Int]?
 }
 
 /// What the engine says about a torrent right now.
@@ -39,6 +41,11 @@ enum SettingKey {
     static let keepSharing = "keepSharing"
     static let keepAwake = "keepAwake"
     static let aliveOnly = "aliveOnly"
+    /// How many downloads run at once; 0 means no limit.
+    static let atOnce = "atOnce"
+
+    static let numbers = [downloadLimit, uploadLimit, atOnce]
+    static let switches = [wifiOnly, keepSharing, keepAwake, aliveOnly]
 }
 
 @MainActor
@@ -53,6 +60,10 @@ final class Downloads: ObservableObject {
     private var ticking: Task<Void, Never>?
     private var ticks = 0
     private let server = StreamServer()
+    /// What the engine was last told about each torrent: paused or not.
+    private var told: [String: Bool] = [:]
+    /// Until when a "finished" answer may predate a change of files.
+    private var settling: [String: Date] = [:]
     private let network = NWPathMonitor()
     /// A connection that costs nothing extra: not mobile data or a hotspot.
     private var unmetered = false
@@ -109,18 +120,35 @@ final class Downloads: ObservableObject {
             Int32(settings.integer(forKey: SettingKey.downloadLimit) * 1024),
             Int32(settings.integer(forKey: SettingKey.uploadLimit) * 1024)
         )
-        for item in items {
-            if !item.finished || sharing {
-                // Adding one that is there already does nothing.
-                addToEngine(item)
-            }
-            tp_set_paused(session, item.id, held(item) ? 1 : 0)
+        for item in items where !item.finished || sharing {
+            if told[item.id] == nil { addToEngine(item) }
         }
+        applyHolds()
         keepAwake()
     }
 
+    private var atOnce: Int { settings.object(forKey: SettingKey.atOnce) as? Int ?? 3 }
+
+    /// Downloads waiting for others to finish.
+    var queued: Set<String> {
+        beyondLimit(items.filter { !$0.finished && !$0.paused }.map(\.id), limit: atOnce)
+    }
+
     private func held(_ item: DownloadItem) -> Bool {
-        item.paused || waitingForWifi || (item.finished && !sharing)
+        if item.finished { return !sharing || item.paused || waitingForWifi }
+        return item.paused || waitingForWifi || queued.contains(item.id)
+    }
+
+    /// Tells the engine which torrents are to run, when that has changed.
+    private func applyHolds() {
+        guard let session else { return }
+        for item in items where told[item.id] != nil {
+            let hold = held(item)
+            if told[item.id] != hold {
+                tp_set_paused(session, item.id, hold ? 1 : 0)
+                told[item.id] = hold
+            }
+        }
     }
 
     /// Adds a magnet link or info hash. Returns what to tell the person.
@@ -133,21 +161,27 @@ final class Downloads: ObservableObject {
             id: parsed.infoHash, name: cleanText(name ?? parsed.name), magnet: parsed.magnet,
             added: Int64(Date().timeIntervalSince1970)
         )
-        guard addToEngine(item) else { return notice }
-        items.insert(item, at: 0)
+        items.append(item)
+        guard addToEngine(item) else {
+            items.removeAll { $0.id == item.id }
+            return notice
+        }
+        applyHolds()
         save()
         return "Added to Downloads."
     }
 
-    /// Adds a .torrent file.
-    func addFile(_ url: URL) -> String {
+    /// Adds a .torrent file. The identifier is nil if it could not be read.
+    func addFile(_ url: URL) -> (message: String, id: String?) {
         start()
-        guard let session else { return notice }
+        guard let session else { return (notice, nil) }
         var answer = [CChar](repeating: 0, count: 16384)
         guard tp_import(session, url.path, &answer, Int32(answer.count)) == 1 else {
-            return "Could not read the torrent file: \(String(cString: answer))"
+            return ("Could not read the torrent file: \(String(cString: answer))", nil)
         }
-        return add(String(cString: answer))
+        let link = String(cString: answer)
+        let message = add(link)
+        return (message, parseInput(link).map(\.infoHash).flatMap { contains($0) ? $0 : nil })
     }
 
     func item(_ id: String) -> DownloadItem? { items.first { $0.id == id } }
@@ -156,9 +190,77 @@ final class Downloads: ObservableObject {
 
     func setPaused(_ item: DownloadItem, _ paused: Bool) {
         change(item.id) { $0.paused = paused }
-        if let session, let now = self.item(item.id) { tp_set_paused(session, item.id, held(now) ? 1 : 0) }
+        // Resuming also gives a torrent that stopped on an error another try.
+        if !paused { told[item.id] = true }
+        applyHolds()
         save()
         keepAwake()
+    }
+
+    /// Changes the order of the queue.
+    func move(from: IndexSet, to: Int) {
+        items.move(fromOffsets: from, toOffset: to)
+        applyHolds()
+        save()
+    }
+
+    /// Newest first.
+    var recent: [DownloadItem] { items.sorted { ($0.added ?? 0) > ($1.added ?? 0) } }
+
+    /// Every file of a download, for choosing among them. Empty until known.
+    func allFiles(of id: String) -> [VideoEntry] {
+        guard let item = item(id) else { return [] }
+        if told[id] == nil { addToEngine(item) }
+        // Padding files only fill out pieces.
+        return files(of: id).filter { !$0.path.contains(".pad/") }
+    }
+
+    func setWanted(_ id: String, _ file: Int, _ wanted: Bool) {
+        guard let session, item(id) != nil else { return }
+        change(id) { item in
+            var skipped = Set(item.skipped ?? [])
+            if wanted {
+                skipped.remove(file)
+                // There is more to fetch again.
+                item.finished = false
+            } else {
+                skipped.insert(file)
+            }
+            item.skipped = skipped.sorted()
+        }
+        tp_set_wanted(session, id, Int32(file), wanted ? 1 : 0)
+        settling[id] = Date().addingTimeInterval(3)
+        applyHolds()
+        save()
+    }
+
+    func backup() -> [BackupDownload] {
+        items.map {
+            BackupDownload(magnet: $0.magnet, name: $0.name, paused: $0.paused, skipped: $0.skipped, added: $0.added)
+        }
+    }
+
+    /// Adds the downloads of a backup that are not here already. Files still on
+    /// this device are checked and kept; the rest are downloaded again.
+    func restore(_ downloads: [BackupDownload]) -> Int {
+        start()
+        var count = 0
+        for old in downloads {
+            guard let parsed = parseInput(old.magnet), !contains(parsed.infoHash) else { continue }
+            let item = DownloadItem(
+                id: parsed.infoHash, name: cleanText(old.name), magnet: parsed.magnet,
+                paused: old.paused, added: old.added, skipped: old.skipped
+            )
+            items.append(item)
+            if addToEngine(item) {
+                count += 1
+            } else {
+                items.removeAll { $0.id == item.id }
+            }
+        }
+        applySettings()
+        save()
+        return count
     }
 
     func remove(_ item: DownloadItem, deleteFiles: Bool) {
@@ -171,13 +273,18 @@ final class Downloads: ObservableObject {
         }
         items.removeAll { $0.id == item.id }
         status[item.id] = nil
+        told[item.id] = nil
+        applyHolds()
         save()
         keepAwake()
     }
 
     /// The videos of a download, or an empty list while that is unknown.
     func videos(of item: DownloadItem) -> [VideoEntry] {
-        if let videos = item.videos { return videos }
+        if let videos = item.videos {
+            let skipped = Set(item.skipped ?? [])
+            return videos.filter { !skipped.contains($0.index) }
+        }
         guard let file = item.file, isVideoPath(file) else { return [] }
         return [VideoEntry(index: 0, path: file, size: item.total)]
     }
@@ -204,7 +311,12 @@ final class Downloads: ObservableObject {
         if tp_available(session, id, index, 0, video.size) >= video.size, let url = location(of: video) {
             return (url, false)
         }
+        // What is being watched goes to the head of the queue.
+        if let place = items.firstIndex(where: { $0.id == id }), place > 0 {
+            move(from: IndexSet(integer: place), to: 0)
+        }
         if item.paused { setPaused(item, false) }
+        applyHolds()
         tp_stream(session, id, index, 0)
         let source = StreamServer.Source(
             file: folder.appendingPathComponent(video.path),
@@ -256,7 +368,14 @@ final class Downloads: ObservableObject {
     private func addToEngine(_ item: DownloadItem) -> Bool {
         guard let session else { return false }
         var reason = [CChar](repeating: 0, count: 256)
-        if tp_add(session, item.id, item.magnet, held(item) ? 1 : 0, &reason, 256) == 1 { return true }
+        let hold = held(item)
+        if tp_add(session, item.id, item.magnet, hold ? 1 : 0, &reason, 256) == 1 {
+            told[item.id] = hold
+            for file in item.skipped ?? [] {
+                tp_set_wanted(session, item.id, Int32(file), 0)
+            }
+            return true
+        }
         notice = "Could not add the torrent: \(String(cString: reason))"
         return false
     }
@@ -268,13 +387,16 @@ final class Downloads: ObservableObject {
             "Queued", "Checking files", "Finding the file list", "Downloading",
             "Finished", "Seeding", "Allocating", "Checking saved data",
         ]
+        let waiting = queued
         for item in items where !item.finished {
             var found = TPStatus()
             guard tp_status(session, item.id, &found) == 1 else { continue }
             let state = Int(found.state)
             let described = names.indices.contains(state) ? names[state] : "State \(state)"
             status[item.id] = DownloadStatus(
-                state: item.paused ? "Paused" : waitingForWifi ? "Waiting for Wi-Fi" : described,
+                state: item.paused
+                    ? "Paused"
+                    : waitingForWifi ? "Waiting for Wi-Fi" : waiting.contains(item.id) ? "Queued" : described,
                 progress: Double(found.progress),
                 downloaded: found.downloaded,
                 rate: Int64(found.downloadRate),
@@ -287,16 +409,22 @@ final class Downloads: ObservableObject {
             if item.videos == nil {
                 let videos = videosToOffer(files(of: item.id))
                 change(item.id) { $0.videos = videos }
+                // Without a file list the engine could not take this earlier.
+                for file in item.skipped ?? [] {
+                    tp_set_wanted(session, item.id, Int32(file), 0)
+                }
+                settling[item.id] = Date().addingTimeInterval(3)
                 save()
             }
-            if found.finished == 1 {
-                change(item.id) { $0.finished = true }
+            if found.finished == 1, Date() > (settling[item.id] ?? .distantPast) {
                 // Finished torrents are not shared on unless asked for.
-                if !sharing { tp_set_paused(session, item.id, 1) }
+                change(item.id) { $0.finished = true }
                 status[item.id] = nil
                 save()
             }
         }
+        // A finished download frees a place in the queue.
+        applyHolds()
         ticks += 1
         if ticks % 10 == 0 {
             tp_save_resume(session)

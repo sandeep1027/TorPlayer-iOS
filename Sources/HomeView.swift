@@ -79,8 +79,8 @@ struct HomeView: View {
                     .listRowBackground(Brand.card)
                 }
 
-                shelf("Favourites", downloads.items.filter { saved.isFavourite($0.id) })
-                shelf("Recently added", Array(downloads.items.prefix(5)))
+                shelf("Favourites", downloads.recent.filter { saved.isFavourite($0.id) })
+                shelf("Recently added", Array(downloads.recent.prefix(5)))
 
                 if downloads.items.isEmpty && saved.searches.isEmpty {
                     Text("Search for something to watch. Saved searches and your downloads appear here.")

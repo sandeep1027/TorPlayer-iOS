@@ -86,7 +86,7 @@ extern "C" const char *tp_version(void) { return lt::version(); }
 extern "C" TPSession *tp_create(const char *savePath, const char *resumePath) {
     try {
         lt::settings_pack pack;
-        pack.set_str(lt::settings_pack::user_agent, "TorPlayer/0.7 libtorrent/" LIBTORRENT_VERSION);
+        pack.set_str(lt::settings_pack::user_agent, "TorPlayer/0.8 libtorrent/" LIBTORRENT_VERSION);
         // These need multicast, which iOS restricts.
         pack.set_bool(lt::settings_pack::enable_lsd, false);
         pack.set_bool(lt::settings_pack::enable_upnp, false);
@@ -216,6 +216,18 @@ extern "C" int tp_file(TPSession *session, const char *key, int index, TPFile *f
         return 1;
     } catch (const std::exception &) {
         return 0;
+    }
+}
+
+extern "C" void tp_set_wanted(TPSession *session, const char *key, int index, int wanted) {
+    try {
+        const lt::torrent_handle handle = find(session, key);
+        if (!handle.is_valid()) return;
+        const auto info = handle.torrent_file();
+        if (!info || index < 0 || index >= info->files().num_files()) return;
+        handle.file_priority(lt::file_index_t{index},
+                             wanted ? lt::default_priority : lt::dont_download);
+    } catch (const std::exception &) {
     }
 }
 

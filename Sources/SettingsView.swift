@@ -10,6 +10,7 @@ struct SettingsView: View {
     @AppStorage(SettingKey.keepSharing) private var keepSharing = false
     @AppStorage(SettingKey.keepAwake) private var keepAwake = true
     @AppStorage(SettingKey.aliveOnly) private var aliveOnly = false
+    @AppStorage(SettingKey.atOnce) private var atOnce = 3
     @State private var used: Int64?
     @State private var clearing = false
 
@@ -27,6 +28,11 @@ struct SettingsView: View {
                     Toggle("Wi-Fi only", isOn: $wifiOnly)
                     Toggle("Keep sharing after finishing", isOn: $keepSharing)
                     Toggle("Keep the screen on while downloading", isOn: $keepAwake)
+                    Picker("Downloads at once", selection: $atOnce) {
+                        ForEach([1, 2, 3, 5, 0], id: \.self) { count in
+                            Text(count == 0 ? "No limit" : "\(count)").tag(count)
+                        }
+                    }
                     limitPicker("Download limit", $downloadLimit)
                     limitPicker("Upload limit", $uploadLimit)
                 } header: {
@@ -58,6 +64,8 @@ struct SettingsView: View {
                 }
                 .listRowBackground(Brand.card)
 
+                BackupSection()
+
                 Section("About") {
                     Text("TorPlayer \(version) · libtorrent \(String(cString: tp_version()))")
                     Text(
@@ -81,6 +89,7 @@ struct SettingsView: View {
             .navigationTitle("Settings")
             .onAppear { used = downloads.usedSpace() }
             .onChange(of: wifiOnly) { _ in downloads.applySettings() }
+            .onChange(of: atOnce) { _ in downloads.applySettings() }
             .onChange(of: keepSharing) { _ in downloads.applySettings() }
             .onChange(of: keepAwake) { _ in downloads.applySettings() }
             .onChange(of: downloadLimit) { _ in downloads.applySettings() }

@@ -10,6 +10,8 @@ struct DownloadsView: View {
     @State private var removing: DownloadItem?
     @State private var watching: Watching?
     @State private var pickingFile = false
+    /// The download whose files are being chosen.
+    @State private var choosing: Watching?
 
     /// A film made to be shared, for trying the app out.
     private let sample = "dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c"
@@ -33,7 +35,16 @@ struct DownloadsView: View {
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             Button("Remove", role: .destructive) { removing = item }
                         }
+                        .contextMenu {
+                            Button { choosing = Watching(id: item.id) } label: {
+                                Label("Choose files", systemImage: "checklist")
+                            }
+                            Button(role: .destructive) { removing = item } label: {
+                                Label("Remove", systemImage: "trash")
+                            }
+                        }
                 }
+                .onMove { downloads.move(from: $0, to: $1) }
                 Section {
                     Text(
                         "Keep TorPlayer open while downloading: iOS pauses apps in the background. "
@@ -51,28 +62,19 @@ struct DownloadsView: View {
             .background(Brand.background.ignoresSafeArea())
             .navigationTitle("Downloads")
             .toolbar {
-                Menu {
-                    Button {
-                        let copied = UIPasteboard.general.string ?? ""
-                        link = copied.lowercased().hasPrefix("magnet:") ? copied : ""
-                        adding = true
-                    } label: {
-                        Label("Add magnet link", systemImage: "link")
-                    }
-                    Button {
-                        pickingFile = true
-                    } label: {
-                        Label("Open torrent file", systemImage: "doc")
-                    }
-                } label: {
-                    Label("Add", systemImage: "plus")
+                ToolbarItem(placement: .navigationBarLeading) {
+                    if downloads.items.count > 1 { EditButton() }
                 }
+                ToolbarItem(placement: .navigationBarTrailing) { addMenu }
+            }
+            .sheet(item: $choosing) { target in
+                FilesView(id: target.id).environmentObject(downloads)
             }
             .sheet(isPresented: $pickingFile) {
                 DocumentPicker(
                     onPick: { url in
                         pickingFile = false
-                        downloads.notice = downloads.addFile(url)
+                        downloads.notice = downloads.addFile(url).message
                         // The picker handed over a copy, which has served its purpose.
                         try? FileManager.default.removeItem(at: url)
                     },
@@ -110,12 +112,41 @@ struct DownloadsView: View {
         }
     }
 
+    private var addMenu: some View {
+        Menu {
+            Button {
+                let copied = UIPasteboard.general.string ?? ""
+                link = copied.lowercased().hasPrefix("magnet:") ? copied : ""
+                adding = true
+            } label: {
+                Label("Add magnet link", systemImage: "link")
+            }
+            Button {
+                pickingFile = true
+            } label: {
+                Label("Open torrent file", systemImage: "doc")
+            }
+        } label: {
+            Label("Add", systemImage: "plus")
+        }
+    }
+
     @ViewBuilder
     private func row(_ item: DownloadItem) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(item.name)
-                .font(.headline)
-                .lineLimit(2)
+            HStack(alignment: .top) {
+                Text(item.name)
+                    .font(.headline)
+                    .lineLimit(2)
+                Spacer()
+                Button {
+                    choosing = Watching(id: item.id)
+                } label: {
+                    Image(systemName: "checklist")
+                        .accessibilityLabel("Choose files")
+                }
+                .buttonStyle(.borderless)
+            }
             if item.finished {
                 Text("Finished · \(formatBytes(item.total))")
                     .font(.footnote)

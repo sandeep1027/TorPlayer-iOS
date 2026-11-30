@@ -6,13 +6,15 @@ It has these parts:
 
 - **Home:** continue watching, saved searches, favourites and recent downloads.
 - **Search:** the same public indexes as the Android app, with a best match, history and saved searches.
-- **Downloads:** several torrents with libtorrent, from search results, magnet links or `.torrent` files. Films and series can be watched while they download.
+- **Downloads:** several torrents with libtorrent, from search results, magnet links or `.torrent` files, with a queue and a choice of files. Films and series can be watched while they download.
+- **More sites:** 1337x and ext.to open in an in-app browser, where you pass any check yourself and pick a magnet link or torrent file.
+- **Backup:** downloads, history, favourites, saved searches and settings, without the downloaded files.
 - **Library:** finished videos grouped by show, with watch progress and favourites. Your own files can be opened from here.
 - **Settings:** Wi-Fi only, speed limits, sharing after finishing.
 
 MP4 and MOV open in Apple's player, MKV and other formats in VLC's. Downloads only run while the app is open.
 
-Not yet ported from Android: posters and descriptions, online subtitles, watchlist and RSS, the episode calendar, debrid services, the in-app browser, encrypted DNS, backup, translations and statistics.
+Not yet ported from Android: posters and descriptions, online subtitles, watchlist and RSS, the episode calendar, debrid services, encrypted DNS, translations and statistics.
 
 | Folder | Contents |
 |---|---|

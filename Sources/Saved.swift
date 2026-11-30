@@ -4,14 +4,7 @@ import TorPlayerCore
 /// What the person has kept: watch progress, favourites and searches.
 @MainActor
 final class Saved: ObservableObject {
-    private struct Contents: Codable {
-        var progress: [String: WatchProgress] = [:]
-        var favourites: [String] = []
-        var searches: [String] = []
-        var history: [String] = []
-    }
-
-    @Published private var contents = Contents() {
+    @Published private(set) var contents = SavedContents() {
         didSet {
             guard let data = try? JSONEncoder().encode(contents) else { return }
             try? data.write(to: file, options: .atomic)
@@ -25,7 +18,7 @@ final class Saved: ObservableObject {
         try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
         file = support.appendingPathComponent("saved.json")
         if let data = try? Data(contentsOf: file),
-           let found = try? JSONDecoder().decode(Contents.self, from: data) {
+           let found = try? JSONDecoder().decode(SavedContents.self, from: data) {
             contents = found
         }
     }
@@ -78,6 +71,9 @@ final class Saved: ObservableObject {
         changed.progress = changed.progress.filter { !$0.key.hasPrefix(id + "/") }
         contents = changed
     }
+
+    /// Takes over everything from a backup.
+    func replace(with contents: SavedContents) { self.contents = contents }
 
     // MARK: Searches
 

@@ -108,3 +108,9 @@ public func remembered(_ query: String, in history: [String], limit: Int = 20) -
     let others = history.filter { $0.caseInsensitiveCompare(wanted) != .orderedSame }
     return Array(([wanted] + others).prefix(limit))
 }
+
+/// Of the downloads waiting to run, in order, those that have to wait because
+/// only [limit] may run at once. A limit of 0 means none.
+public func beyondLimit(_ waiting: [String], limit: Int) -> Set<String> {
+    limit > 0 ? Set(waiting.dropFirst(limit)) : []
+}

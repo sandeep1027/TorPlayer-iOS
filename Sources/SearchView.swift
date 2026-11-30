@@ -7,6 +7,7 @@ struct SearchView: View {
     @EnvironmentObject private var downloads: Downloads
     @EnvironmentObject private var saved: Saved
     @State private var chosen: TorrentResult?
+    @State private var browsing: BrowseSite?
 
     var body: some View {
         NavigationStack {
@@ -18,9 +19,12 @@ struct SearchView: View {
                         }
                     }
                     .pickerStyle(.segmented)
-                    Text(status)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        if model.loading { ProgressView() }
+                        Text(!model.loading && model.results.isEmpty ? "No matches. " + status : status)
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
                     if !model.submitted.isEmpty {
                         Button {
                             saved.toggleSearch(model.submitted)
@@ -51,20 +55,23 @@ struct SearchView: View {
                     }
                 }
                 .listRowBackground(Brand.card)
+
+                Section {
+                    ForEach(BrowseSite.allCases) { site in
+                        Button { browsing = site } label: {
+                            Label("Search \(site.label) in the browser", systemImage: "globe")
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                    }
+                } header: {
+                    SectionHeading(title: "More sites")
+                }
+                .listRowBackground(Brand.card)
             }
             .buttonStyle(.plain)
             .scrollContentBackground(.hidden)
             .background(Brand.background.ignoresSafeArea())
-            .overlay {
-                if model.results.isEmpty {
-                    if model.loading {
-                        ProgressView("Searching…")
-                    } else {
-                        Text("No matches.")
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
             .navigationTitle("Search")
             .searchable(text: $model.query, prompt: "Films, shows, games")
             .autocorrectionDisabled()
@@ -95,6 +102,11 @@ struct SearchView: View {
             }
             .sheet(item: $chosen) {
                 ResultDetail(result: $0)
+                    .environmentObject(downloads)
+                    .environmentObject(saved)
+            }
+            .fullScreenCover(item: $browsing) { site in
+                SiteBrowserView(site: site, query: model.query)
                     .environmentObject(downloads)
                     .environmentObject(saved)
             }

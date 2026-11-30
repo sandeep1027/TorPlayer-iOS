@@ -19,7 +19,7 @@ struct LibraryView: View {
     @State private var openingFile = false
 
     private var entries: [DownloadItem] {
-        var found = downloads.items.filter { $0.finished && !downloads.videos(of: $0).isEmpty }
+        var found = downloads.recent.filter { $0.finished && !downloads.videos(of: $0).isEmpty }
         let wanted = query.trimmingCharacters(in: .whitespaces)
         if !wanted.isEmpty { found = found.filter { $0.name.localizedCaseInsensitiveContains(wanted) } }
         if favouritesOnly { found = found.filter { saved.isFavourite($0.id) } }
