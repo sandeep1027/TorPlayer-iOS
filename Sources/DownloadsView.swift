@@ -10,6 +10,10 @@ struct DownloadsView: View {
     @State private var removing: DownloadItem?
     @State private var watching: Watching?
     @State private var pickingFile = false
+    @State private var selection: Set<String> = []
+    @State private var removingSelected = false
+    @State private var inspecting: Watching?
+    @State private var offering: SharedVideo?
     /// The download whose files are being chosen.
     @State private var choosing: Watching?
 
@@ -18,7 +22,7 @@ struct DownloadsView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            List(selection: $selection) {
                 if downloads.items.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Nothing downloading yet. Choose Download on a search result, or add a magnet link.")
@@ -38,6 +42,14 @@ struct DownloadsView: View {
                         .contextMenu {
                             Button { choosing = Watching(id: item.id) } label: {
                                 Label("Choose files", systemImage: "checklist")
+                            }
+                            Button { inspecting = Watching(id: item.id) } label: {
+                                Label("Details", systemImage: "info.circle")
+                            }
+                            if let video = downloads.videos(of: item).first, downloads.videos(of: item).count == 1 {
+                                Button { offering = SharedVideo(id: item.id, video: video) } label: {
+                                    Label("Play on another device", systemImage: "wifi")
+                                }
                             }
                             Button(role: .destructive) { removing = item } label: {
                                 Label("Remove", systemImage: "trash")
@@ -64,6 +76,26 @@ struct DownloadsView: View {
                     if downloads.items.count > 1 { EditButton() }
                 }
                 ToolbarItem(placement: .navigationBarTrailing) { addMenu }
+                ToolbarItemGroup(placement: .bottomBar) {
+                    if !selection.isEmpty {
+                        Button("Pause") { setPaused(true) }
+                        Button("Resume") { setPaused(false) }
+                        Spacer()
+                        Button("Remove", role: .destructive) { removingSelected = true }
+                    }
+                }
+            }
+            .confirmationDialog(
+                "Remove the selected downloads?", isPresented: $removingSelected, titleVisibility: .visible
+            ) {
+                Button("Remove and delete files", role: .destructive) { removeSelected(deleteFiles: true) }
+                Button("Remove, keep files") { removeSelected(deleteFiles: false) }
+            }
+            .sheet(item: $inspecting) { target in
+                DetailsView(id: target.id).environmentObject(downloads)
+            }
+            .sheet(item: $offering) { target in
+                ShareView(id: target.id, video: target.video).environmentObject(downloads)
             }
             .sheet(item: $choosing) { target in
                 FilesView(id: target.id).environmentObject(downloads)
@@ -108,6 +140,20 @@ struct DownloadsView: View {
                     .environmentObject(saved)
             }
         }
+    }
+
+    private func setPaused(_ paused: Bool) {
+        for item in downloads.items where selection.contains(item.id) {
+            downloads.setPaused(item, paused)
+        }
+    }
+
+    private func removeSelected(deleteFiles: Bool) {
+        for item in downloads.items where selection.contains(item.id) {
+            downloads.remove(item, deleteFiles: deleteFiles)
+            saved.forget(item.id)
+        }
+        selection = []
     }
 
     private var addMenu: some View {
@@ -206,4 +252,10 @@ struct DownloadsView: View {
         }
         .padding(.vertical, 4)
     }
+}
+
+/// A video chosen for another device.
+private struct SharedVideo: Identifiable {
+    let id: String
+    let video: VideoEntry
 }

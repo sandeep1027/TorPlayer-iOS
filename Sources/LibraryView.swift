@@ -17,6 +17,7 @@ struct LibraryView: View {
     @State private var watching: Watching?
     @State private var removing: DownloadItem?
     @State private var openingFile = false
+    @AppStorage(SettingKey.libraryGrid) private var grid = false
 
     private var entries: [DownloadItem] {
         var found = downloads.recent.filter { $0.finished && !downloads.videos(of: $0).isEmpty }
@@ -42,7 +43,13 @@ struct LibraryView: View {
                     .foregroundStyle(.secondary)
                     .listRowBackground(Brand.card)
                 }
-                ForEach(shelves(found) { $0.name }) { shelf in
+                if grid && !found.isEmpty {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 12)], spacing: 16) {
+                        ForEach(found) { tile($0) }
+                    }
+                    .listRowBackground(Color.clear)
+                }
+                ForEach(grid ? [] : shelves(found) { $0.name }) { shelf in
                     if shelf.series && shelf.items.count > 1 {
                         DisclosureGroup {
                             ForEach(shelf.items) { row($0) }
@@ -75,6 +82,7 @@ struct LibraryView: View {
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Menu {
+                        Toggle("Poster grid", isOn: $grid)
                         Toggle("Favourites only", isOn: $favouritesOnly)
                         Picker("Sort by", selection: $sort) {
                             ForEach(LibrarySort.allCases, id: \.self) { Text($0.rawValue).tag($0) }
@@ -100,6 +108,35 @@ struct LibraryView: View {
                     downloads.remove(item, deleteFiles: true)
                     saved.forget(item.id)
                 }
+            }
+        }
+    }
+
+    private func tile(_ item: DownloadItem) -> some View {
+        let videos = downloads.videos(of: item)
+        return Button {
+            watching = Watching(id: item.id)
+        } label: {
+            VStack(spacing: 6) {
+                Poster(title: item.name, width: 100)
+                Text(item.name)
+                    .font(.caption)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                if videos.count == 1, let progress = saved.progress(item.id, videos[0].index) {
+                    ProgressView(value: progress.fraction).tint(Brand.teal)
+                }
+            }
+        }
+        // Each tile is its own button, although they share a row.
+        .buttonStyle(.borderless)
+        .tint(.primary)
+        .contextMenu {
+            Button { saved.toggleFavourite(item.id) } label: {
+                Label(saved.isFavourite(item.id) ? "Remove favourite" : "Favourite", systemImage: "star")
+            }
+            Button(role: .destructive) { removing = item } label: {
+                Label("Remove", systemImage: "trash")
             }
         }
     }

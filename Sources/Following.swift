@@ -132,7 +132,10 @@ final class Watchlist: ObservableObject {
             rules[place].seen = Array(order.suffix(500))
             write()
         }
-        if added > 0 { notice = "\(rule.name): \(added) added to Downloads." }
+        if added > 0 {
+            notice = "\(rule.name): \(added) added to Downloads."
+            Notifier.shared.tell(rule.name, notice)
+        }
     }
 
     private func write() {

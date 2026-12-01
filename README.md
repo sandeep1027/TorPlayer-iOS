@@ -11,11 +11,17 @@ It has these parts:
 - **Following:** watch rules and RSS feeds that add new matches while the app is open, and an episode calendar.
 - **Online services, with your own keys:** TMDB posters and descriptions, OpenSubtitles search, TorBox and Real-Debrid.
 - **Encrypted DNS** (optional) and transfer statistics.
+- **Download rules:** VPN only, only while charging or at certain hours, sharing limits, extra trackers, notices and clean-up.
+- **Player:** sleep timer, sound and subtitle delay, next episode, double tap to skip, lock screen controls, and picture in picture for MP4 and MOV.
+- **Per download:** speed limits, order, trackers and peers; playing on another device on the same Wi-Fi.
+- **Diagnostics:** the last crash report and the engine log, kept on the device.
 - **Backup:** downloads, history, favourites, saved searches and settings, without the downloaded files.
 - **Library:** finished videos grouped by show, with watch progress and favourites. Your own files can be opened from here.
 - **Settings:** Wi-Fi only, speed limits, sharing after finishing.
 
-MP4 and MOV open in Apple's player, MKV and other formats in VLC's. Downloads only run while the app is open.
+MP4 and MOV open in Apple's player, MKV and other formats in VLC's. Downloads run while the app is open, or while a video keeps playing in the background.
+
+Not on iPhone: Android TV and tablet layouts, the in-app updater, a light theme, and picture in picture for videos in VLC's player.
 
 This product uses the TMDB API but is not endorsed or certified by TMDB.
 

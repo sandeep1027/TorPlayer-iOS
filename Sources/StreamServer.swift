@@ -12,6 +12,7 @@ final class StreamServer: @unchecked Sendable {
         let available: (Int64, Int64) -> Int64
         /// Says where the player is reading, so that this part comes first.
         let wanted: (Int64) -> Void
+        var type = "application/octet-stream"
     }
 
     private final class Client {
@@ -30,8 +31,28 @@ final class StreamServer: @unchecked Sendable {
     private var sources: [String: Source] = [:]
     /// The newest request for each source: the one that steers the download.
     private var newest: [String: Client] = [:]
-    /// Keeps other apps on this device from guessing the address.
+    /// Where others reach this server: only this device unless sharing.
+    private let host: String?
+    /// Keeps other apps and devices from guessing the address.
     private let token = UUID().uuidString
+
+    /// With [shareAt], the phone's address on the local network, other devices
+    /// there that know the address can read the file too.
+    init(shareAt: String? = nil) {
+        host = shareAt
+    }
+
+    /// Closes the server and every connection to it.
+    func stop() {
+        queue.async {
+            self.sources = [:]
+            for client in self.newest.values { client.connection.cancel() }
+            self.newest = [:]
+            self.listener?.cancel()
+            self.listener = nil
+            self.port = 0
+        }
+    }
 
     /// The address of [source], or nil if the server cannot start.
     func address(of source: Source, key: String, name: String) async -> URL? {
@@ -42,7 +63,8 @@ final class StreamServer: @unchecked Sendable {
                     var safe = CharacterSet.alphanumerics
                     safe.insert(charactersIn: "-._")
                     let file = name.addingPercentEncoding(withAllowedCharacters: safe) ?? "video"
-                    let url = port.flatMap { URL(string: "http://127.0.0.1:\($0)/\(self.token)/\(key)/\(file)") }
+                    let host = self.host ?? "127.0.0.1"
+                    let url = port.flatMap { URL(string: "http://\(host):\($0)/\(self.token)/\(key)/\(file)") }
                     continuation.resume(returning: url)
                 }
             }
@@ -69,7 +91,9 @@ final class StreamServer: @unchecked Sendable {
         listener?.cancel()
         listener = nil
         let parameters = NWParameters.tcp
-        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        if host == nil {
+            parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        }
         guard let made = try? NWListener(using: parameters) else {
             ready(nil)
             return
@@ -137,7 +161,7 @@ final class StreamServer: @unchecked Sendable {
         }
         let key = segments[1]
         let range = rangeAnswer(request.range, size: source.size)
-        let headers = streamHeaders(range, size: source.size, type: "application/octet-stream")
+        let headers = streamHeaders(range, size: source.size, type: source.type)
         let part: (start: Int64, end: Int64)?
         switch range {
         case .whole: part = (0, source.size - 1)

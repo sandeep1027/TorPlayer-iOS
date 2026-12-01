@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <exception>
 #include <fstream>
 #include <iterator>
@@ -16,7 +17,9 @@
 #include <libtorrent/add_torrent_params.hpp>
 #include <libtorrent/alert_types.hpp>
 #include <libtorrent/download_priority.hpp>
+#include <libtorrent/announce_entry.hpp>
 #include <libtorrent/magnet_uri.hpp>
+#include <libtorrent/peer_info.hpp>
 #include <libtorrent/posix_disk_io.hpp>
 #include <libtorrent/read_resume_data.hpp>
 #include <libtorrent/session.hpp>
@@ -42,6 +45,7 @@ struct TPSession {
     std::mutex lock;
     std::map<std::string, lt::torrent_handle> torrents;
     std::map<std::string, Reading> reading;
+    std::deque<std::string> log;
     std::string savePath;
     std::string resumePath;
 };
@@ -67,6 +71,20 @@ int pieceAt(const lt::file_storage &files, lt::file_index_t file, std::int64_t o
     return static_cast<int>((files.file_offset(file) + offset) / files.piece_length());
 }
 
+void useInterface(lt::settings_pack &pack, const std::string &name) {
+    pack.set_str(lt::settings_pack::listen_interfaces,
+                 name.empty() ? "0.0.0.0:6881,[::]:6881" : name + ":6881");
+    pack.set_str(lt::settings_pack::outgoing_interfaces, name);
+}
+
+// One field of a tab separated line.
+std::string field(std::string text) {
+    for (char &letter : text) {
+        if (letter == '\t' || letter == '\n' || letter == '\r') letter = ' ';
+    }
+    return text;
+}
+
 // Written beside the old file and then moved over it, so that a half written
 // file never replaces a good one.
 void writeFile(const std::string &path, const std::vector<char> &bytes) {
@@ -83,10 +101,11 @@ void writeFile(const std::string &path, const std::vector<char> &bytes) {
 // Nothing may throw out of these functions: Swift cannot catch it.
 extern "C" const char *tp_version(void) { return lt::version(); }
 
-extern "C" TPSession *tp_create(const char *savePath, const char *resumePath) {
+extern "C" TPSession *tp_create(const char *savePath, const char *resumePath,
+                                const char *networkDevice) {
     try {
         lt::settings_pack pack;
-        pack.set_str(lt::settings_pack::user_agent, "TorPlayer/0.9 libtorrent/" LIBTORRENT_VERSION);
+        pack.set_str(lt::settings_pack::user_agent, "TorPlayer/1.0 libtorrent/" LIBTORRENT_VERSION);
         // These need multicast, which iOS restricts.
         pack.set_bool(lt::settings_pack::enable_lsd, false);
         pack.set_bool(lt::settings_pack::enable_upnp, false);
@@ -94,6 +113,8 @@ extern "C" TPSession *tp_create(const char *savePath, const char *resumePath) {
         pack.set_int(lt::settings_pack::alert_mask,
                      lt::alert_category::error | lt::alert_category::status |
                          lt::alert_category::storage);
+        // Set before the session exists, so that nothing leaves another way.
+        useInterface(pack, networkDevice == nullptr ? "" : networkDevice);
         lt::session_params params(pack);
         // Plain file reads and writes; memory mapping large files is risky on a phone.
         params.disk_io_constructor = lt::posix_disk_io_constructor;
@@ -172,6 +193,8 @@ extern "C" int tp_status(TPSession *session, const char *key, TPStatus *status) 
         status->seeds = found.num_seeds;
         status->received = found.total_payload_download;
         status->sent = found.total_payload_upload;
+        status->uploadedEver = found.all_time_upload;
+        status->seedingSeconds = static_cast<long long>(found.seeding_duration.count());
         copyText(found.name, status->name, sizeof(status->name));
         if (found.errc) copyText(found.errc.message(), status->error, sizeof(status->error));
         return 1;
@@ -388,7 +411,14 @@ extern "C" void tp_pump(TPSession *session) {
         session->session->pop_alerts(&alerts);
         for (const lt::alert *alert : alerts) {
             const auto *saved = lt::alert_cast<lt::save_resume_data_alert>(alert);
-            if (saved == nullptr) continue;
+            if (saved == nullptr) {
+                if (alert->category() & lt::alert_category::error) {
+                    const std::lock_guard<std::mutex> guard(session->lock);
+                    session->log.push_back(alert->message());
+                    if (session->log.size() > 200) session->log.pop_front();
+                }
+                continue;
+            }
             const std::lock_guard<std::mutex> guard(session->lock);
             for (const auto &entry : session->torrents) {
                 if (entry.second == saved->handle) {
@@ -398,6 +428,105 @@ extern "C" void tp_pump(TPSession *session) {
                 }
             }
         }
+    } catch (const std::exception &) {
+    }
+}
+
+extern "C" void tp_set_interface(TPSession *session, const char *networkDevice) {
+    try {
+        lt::settings_pack pack;
+        useInterface(pack, networkDevice);
+        session->session->apply_settings(std::move(pack));
+    } catch (const std::exception &) {
+    }
+}
+
+extern "C" void tp_set_torrent_limits(TPSession *session, const char *key, int download,
+                                      int upload) {
+    try {
+        const lt::torrent_handle handle = find(session, key);
+        if (!handle.is_valid()) return;
+        handle.set_download_limit(download > 0 ? download : -1);
+        handle.set_upload_limit(upload > 0 ? upload : -1);
+    } catch (const std::exception &) {
+    }
+}
+
+extern "C" void tp_set_sequential(TPSession *session, const char *key, int sequential) {
+    try {
+        const lt::torrent_handle handle = find(session, key);
+        if (!handle.is_valid()) return;
+        if (sequential) {
+            handle.set_flags(lt::torrent_flags::sequential_download);
+        } else {
+            handle.unset_flags(lt::torrent_flags::sequential_download);
+        }
+    } catch (const std::exception &) {
+    }
+}
+
+extern "C" void tp_add_tracker(TPSession *session, const char *key, const char *url) {
+    try {
+        const lt::torrent_handle handle = find(session, key);
+        if (handle.is_valid()) handle.add_tracker(lt::announce_entry(std::string(url)));
+    } catch (const std::exception &) {
+    }
+}
+
+extern "C" void tp_trackers(TPSession *session, const char *key, char *text, int length) {
+    copyText("", text, length);
+    try {
+        const lt::torrent_handle handle = find(session, key);
+        if (!handle.is_valid()) return;
+        std::string lines;
+        for (const lt::announce_entry &tracker : handle.trackers()) {
+            int failures = 0;
+            std::string message;
+            for (const auto &endpoint : tracker.endpoints) {
+                for (const auto &result : endpoint.info_hashes) {
+                    failures = std::max(failures, static_cast<int>(result.fails));
+                    if (!result.message.empty()) message = result.message;
+                }
+            }
+            lines += field(tracker.url) + "\t" + std::to_string(failures) + "\t" +
+                     field(message) + "\n";
+        }
+        copyText(lines, text, length);
+    } catch (const std::exception &) {
+    }
+}
+
+extern "C" void tp_peers(TPSession *session, const char *key, char *text, int length) {
+    copyText("", text, length);
+    try {
+        const lt::torrent_handle handle = find(session, key);
+        if (!handle.is_valid()) return;
+        std::vector<lt::peer_info> peers;
+        handle.get_peer_info(peers);
+        std::string lines;
+        int count = 0;
+        for (const lt::peer_info &peer : peers) {
+            if (++count > 100) break;
+            lines += peer.ip.address().to_string() + "\t" + field(peer.client) + "\t" +
+                     std::to_string(peer.payload_down_speed) + "\t" +
+                     std::to_string(peer.payload_up_speed) + "\t" +
+                     std::to_string(static_cast<int>(peer.progress * 100)) + "\n";
+        }
+        copyText(lines, text, length);
+    } catch (const std::exception &) {
+    }
+}
+
+extern "C" void tp_log(TPSession *session, char *text, int length) {
+    copyText("", text, length);
+    try {
+        const std::lock_guard<std::mutex> guard(session->lock);
+        std::string lines;
+        // Newest first, so that a short buffer keeps what matters.
+        for (auto line = session->log.rbegin(); line != session->log.rend(); ++line) {
+            lines += *line + "\n";
+        }
+        copyText(lines, text, length);
     } catch (const std::exception &) {
     }
 }

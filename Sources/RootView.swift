@@ -7,6 +7,8 @@ enum AppTab: Hashable {
 
 struct RootView: View {
     @AppStorage("acceptedNotice") private var accepted = false
+    /// Redraws every screen when the background colour changes.
+    @AppStorage(SettingKey.pureBlack) private var pureBlack = false
 
     @StateObject private var downloads = Downloads()
     @StateObject private var saved = Saved()
@@ -38,6 +40,7 @@ struct RootView: View {
                 .tabItem { Label("Settings", systemImage: "gearshape") }
                 .tag(AppTab.settings)
         }
+        .id(pureBlack)
         .environmentObject(downloads)
         .environmentObject(saved)
         .onAppear { downloads.start() }
@@ -46,6 +49,7 @@ struct RootView: View {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
                 if accepted { await Watchlist.shared.checkDue(downloads) }
+                downloads.cleanUp(saved)
                 try? await Task.sleep(nanoseconds: 55_000_000_000)
             }
         }

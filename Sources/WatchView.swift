@@ -13,6 +13,8 @@ struct WatchView: View {
     @State private var playing: PlayingVideo?
     @State private var preparing = false
     @State private var started = false
+    /// The video being offered to another device.
+    @State private var sharing: VideoEntry?
 
     private var item: DownloadItem? { downloads.item(id) }
     private var videos: [VideoEntry] { item.map { downloads.videos(of: $0) } ?? [] }
@@ -21,6 +23,7 @@ struct WatchView: View {
         Group {
             if let playing {
                 PlayerScreen(video: playing) {
+                    downloads.cleanUp(saved)
                     // Back to the list of episodes, if there is one.
                     if videos.count > 1 {
                         self.playing = nil
@@ -28,6 +31,8 @@ struct WatchView: View {
                         dismiss()
                     }
                 }
+                // A new player for each video.
+                .id(playing.id)
             } else {
                 NavigationStack {
                     chooser
@@ -44,6 +49,9 @@ struct WatchView: View {
             startIfObvious()
         }
         .onChange(of: videos) { _ in startIfObvious() }
+        .sheet(item: $sharing) { video in
+            ShareView(id: id, video: video).environmentObject(downloads)
+        }
     }
 
     @ViewBuilder
@@ -53,6 +61,11 @@ struct WatchView: View {
                 List(videos) { video in
                     Button { play(video) } label: { row(video) }
                         .listRowBackground(Brand.card)
+                        .contextMenu {
+                            Button { sharing = video } label: {
+                                Label("Play on another device", systemImage: "wifi")
+                            }
+                        }
                 }
                 .scrollContentBackground(.hidden)
             } else {
@@ -62,9 +75,10 @@ struct WatchView: View {
                     } else {
                         ProgressView()
                         Text(
-                            downloads.waitingForWifi
-                                ? "Waiting for Wi-Fi. Wi-Fi only is on in Settings."
-                                : videos.isEmpty ? "Finding the file list…" : "Getting ready…"
+                            LocalizedStringKey(
+                                downloads.waitingFor
+                                    ?? (videos.isEmpty ? "Finding the file list…" : "Getting ready…")
+                            )
                         )
                         if let now = downloads.status[id] {
                             Text("\(now.state) · \(now.peers) peers · \(formatBytes(now.rate))/s")
@@ -119,6 +133,12 @@ struct WatchView: View {
         }
     }
 
+    /// The episode after [video] in this download.
+    private func following(_ video: VideoEntry) -> VideoEntry? {
+        guard let place = videos.firstIndex(of: video), place + 1 < videos.count else { return nil }
+        return videos[place + 1]
+    }
+
     private func play(_ video: VideoEntry) {
         guard !preparing else { return }
         started = true
@@ -136,7 +156,8 @@ struct WatchView: View {
                     resumeAt: saved.progress[key]?.resumeAt ?? 0,
                     record: { seconds, length, final in
                         saved.record(key, seconds: seconds, length: length, final: final)
-                    }
+                    },
+                    next: following(video).map { later -> () -> Void in { play(later) } }
                 )
             }
             preparing = false

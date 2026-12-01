@@ -20,6 +20,15 @@ struct DownloadItem: Codable, Identifiable, Equatable {
     var added: Int64?
     /// Files left out of the download.
     var skipped: [Int]?
+    /// Kilobytes per second for this torrent alone.
+    var downloadLimit: Int?
+    var uploadLimit: Int?
+    /// Fetched from start to end.
+    var sequential: Bool?
+    /// Started by watching it while it downloaded.
+    var streamed: Bool?
+    /// Unix seconds.
+    var finishedAt: Int64?
 }
 
 /// What the engine says about a torrent right now.
@@ -44,27 +53,58 @@ enum SettingKey {
     /// How many downloads run at once; 0 means no limit.
     static let atOnce = "atOnce"
 
+    static let chargingOnly = "chargingOnly"
+    static let vpnOnly = "vpnOnly"
+    static let scheduled = "scheduled"
+    /// Minutes after midnight.
+    static let scheduleFrom = "scheduleFrom"
+    static let scheduleTo = "scheduleTo"
+    /// In tenths: 15 stands for a ratio of 1.5. 0 means no limit.
+    static let seedRatio = "seedRatio"
+    static let seedMinutes = "seedMinutes"
+    /// Addresses added to every torrent, one a line.
+    static let trackers = "trackers"
+    static let notify = "notify"
+    static let deleteWatched = "deleteWatched"
+    static let deleteStreamed = "deleteStreamed"
+    static let cleanupDays = "cleanupDays"
+    static let pureBlack = "pureBlack"
+    static let libraryGrid = "libraryGrid"
+    static let background = "backgroundPlayback"
+    /// A language code, or empty to leave subtitles as the video has them.
+    static let subtitleLanguage = "preferredSubtitle"
+    static let autoSubtitles = "autoSubtitles"
+
     static let debrid = "debrid"
     static let dns = "dns"
     static let dnsAddress = "dnsAddress"
 
-    static let numbers = [downloadLimit, uploadLimit, atOnce]
-    static let switches = [wifiOnly, keepSharing, keepAwake, aliveOnly, debrid]
-    static let texts = [dns, dnsAddress]
+    static let numbers = [
+        downloadLimit, uploadLimit, atOnce, scheduleFrom, scheduleTo, seedRatio, seedMinutes, cleanupDays,
+    ]
+    static let switches = [
+        wifiOnly, keepSharing, keepAwake, aliveOnly, debrid, chargingOnly, vpnOnly, scheduled, notify,
+        deleteWatched, deleteStreamed, pureBlack, libraryGrid, background, autoSubtitles,
+    ]
+    static let texts = [dns, dnsAddress, trackers, subtitleLanguage]
 }
 
 @MainActor
 final class Downloads: ObservableObject {
     @Published private(set) var items: [DownloadItem] = []
     @Published private(set) var status: [String: DownloadStatus] = [:]
-    /// Downloads are held back until there is Wi-Fi.
-    @Published private(set) var waitingForWifi = false
+    /// Why every download is held back just now, or nil.
+    @Published private(set) var waitingFor: String?
     @Published var notice = ""
 
     private var session: OpaquePointer?
     private var ticking: Task<Void, Never>?
     private var ticks = 0
     private let server = StreamServer()
+    /// The only network interface torrents may use; empty means any.
+    private var device = ""
+    /// Finished torrents that have been shared as much as was asked.
+    private var shared: Set<String> = []
     /// What the engine was last told about each torrent: paused or not.
     private var told: [String: Bool] = [:]
     /// Bytes each torrent had moved at the last look.
@@ -95,8 +135,13 @@ final class Downloads: ObservableObject {
         if let data = try? Data(contentsOf: list),
            let saved = try? JSONDecoder().decode([DownloadItem].self, from: data) {
             items = saved
+            for place in items.indices where items[place].finished && items[place].finishedAt == nil {
+                items[place].finishedAt = Int64(Date().timeIntervalSince1970)
+            }
         }
-        session = tp_create(folder.path, support.path)
+        // Chosen before the engine exists, so that nothing leaves another way.
+        device = allowedDevice()
+        session = tp_create(folder.path, support.path, device)
         guard session != nil else {
             notice = "The torrent engine did not start."
             return
@@ -121,17 +166,50 @@ final class Downloads: ObservableObject {
     /// Called at the start, and when a setting or the connection changes.
     func applySettings() {
         guard let session else { return }
-        waitingForWifi = settings.bool(forKey: SettingKey.wifiOnly) && !unmetered
+        checkConditions()
         tp_set_limits(
             session,
             Int32(settings.integer(forKey: SettingKey.downloadLimit) * 1024),
             Int32(settings.integer(forKey: SettingKey.uploadLimit) * 1024)
         )
+        shared = []
         for item in items where !item.finished || sharing {
             if told[item.id] == nil { addToEngine(item) }
         }
         applyHolds()
         keepAwake()
+    }
+
+    /// With "VPN only", the VPN's interface, or a name that does not exist so
+    /// that nothing is sent while there is no VPN.
+    private func allowedDevice() -> String {
+        guard settings.bool(forKey: SettingKey.vpnOnly) else { return "" }
+        return Device.vpn ?? "utun97"
+    }
+
+    /// Looks at the connection, the charger and the clock.
+    private func checkConditions() {
+        let wanted = allowedDevice()
+        if wanted != device, let session {
+            device = wanted
+            tp_set_interface(session, wanted)
+        }
+        var reason: String?
+        if settings.bool(forKey: SettingKey.vpnOnly) && Device.vpn == nil {
+            reason = "Waiting for VPN"
+        } else if settings.bool(forKey: SettingKey.wifiOnly) && !unmetered {
+            reason = "Waiting for Wi-Fi"
+        } else if settings.bool(forKey: SettingKey.chargingOnly) && !Device.charging {
+            reason = "Waiting for charger"
+        } else if settings.bool(forKey: SettingKey.scheduled) && !scheduleAllows(
+            Device.minutesAfterMidnight,
+            from: settings.integer(forKey: SettingKey.scheduleFrom),
+            to: settings.integer(forKey: SettingKey.scheduleTo)
+        ) {
+            reason = "Waiting for the scheduled hours"
+        }
+        if reason != waitingFor { waitingFor = reason }
+        DirectDownloads.shared.allow(!(settings.bool(forKey: SettingKey.vpnOnly) && Device.vpn == nil))
     }
 
     private var atOnce: Int { settings.object(forKey: SettingKey.atOnce) as? Int ?? 3 }
@@ -142,8 +220,9 @@ final class Downloads: ObservableObject {
     }
 
     private func held(_ item: DownloadItem) -> Bool {
-        if item.finished { return !sharing || item.paused || waitingForWifi }
-        return item.paused || waitingForWifi || queued.contains(item.id)
+        if item.paused || waitingFor != nil { return true }
+        if item.finished { return !sharing || shared.contains(item.id) }
+        return queued.contains(item.id)
     }
 
     /// Tells the engine which torrents are to run, when that has changed.
@@ -154,6 +233,70 @@ final class Downloads: ObservableObject {
             if told[item.id] != hold {
                 tp_set_paused(session, item.id, hold ? 1 : 0)
                 told[item.id] = hold
+            }
+        }
+    }
+
+    /// Speed limits and order for one download.
+    func setOptions(_ id: String, download: Int, upload: Int, sequential: Bool) {
+        change(id) {
+            $0.downloadLimit = download
+            $0.uploadLimit = upload
+            $0.sequential = sequential
+        }
+        if let session {
+            tp_set_torrent_limits(session, id, Int32(download * 1024), Int32(upload * 1024))
+            tp_set_sequential(session, id, sequential ? 1 : 0)
+        }
+        save()
+    }
+
+    func addTracker(_ id: String, _ address: String) {
+        guard let session else { return }
+        tp_add_tracker(session, id, address)
+    }
+
+    /// Trackers or peers as lines of tab separated fields.
+    func details(_ id: String, peers: Bool) -> [[String]] {
+        guard let session else { return [] }
+        if let item = item(id), told[id] == nil { addToEngine(item) }
+        var buffer = [CChar](repeating: 0, count: 32768)
+        if peers {
+            tp_peers(session, id, &buffer, Int32(buffer.count))
+        } else {
+            tp_trackers(session, id, &buffer, Int32(buffer.count))
+        }
+        return String(cString: buffer).split(separator: "\n").map {
+            $0.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+        }
+    }
+
+    /// The engine's latest problems, without names, addresses or keys.
+    func log() -> String {
+        guard let session else { return "" }
+        var buffer = [CChar](repeating: 0, count: 32768)
+        tp_log(session, &buffer, Int32(buffer.count))
+        return String(cString: buffer).split(separator: "\n")
+            .map { redactReport(withoutName(String($0))) }
+            .joined(separator: "\n")
+    }
+
+    /// Removes finished downloads as the clean-up settings ask. Favourites stay.
+    func cleanUp(_ saved: Saved) {
+        // Never while something is being watched.
+        guard !ScreenAwake.watching else { return }
+        let days = settings.integer(forKey: SettingKey.cleanupDays)
+        let watched = settings.bool(forKey: SettingKey.deleteWatched)
+        let streamed = settings.bool(forKey: SettingKey.deleteStreamed)
+        guard days > 0 || watched || streamed else { return }
+        let now = Int64(Date().timeIntervalSince1970)
+        for item in items where item.finished && !saved.isFavourite(item.id) {
+            let all = videos(of: item)
+            let seen = !all.isEmpty && all.allSatisfy { saved.progress(item.id, $0.index)?.watched == true }
+            if olderThan(item.finishedAt, days: days, now: now)
+                || (seen && (watched || (streamed && item.streamed == true))) {
+                remove(item, deleteFiles: true)
+                saved.forget(item.id)
             }
         }
     }
@@ -329,18 +472,38 @@ final class Downloads: ObservableObject {
             return (url, false)
         }
         bringForward(id)
+        change(id) { $0.streamed = true }
+        save()
         tp_stream(session, id, index, 0)
-        let source = StreamServer.Source(
-            file: folder.appendingPathComponent(video.path),
-            size: video.size,
-            available: { offset, limit in tp_available(session, id, index, offset, limit) },
-            wanted: { offset in tp_stream(session, id, index, offset) }
-        )
-        guard let url = await server.address(of: source, key: "\(id)-\(video.index)", name: video.name) else {
+        guard let source = self.source(id, video),
+              let url = await server.address(of: source, key: "\(id)-\(video.index)", name: video.name)
+        else {
             notice = "Streaming could not start."
             return nil
         }
         return (url, true)
+    }
+
+    /// What a server needs to hand a video to a player, complete or not.
+    func source(_ id: String, _ video: VideoEntry) -> StreamServer.Source? {
+        guard let item = item(id) else { return nil }
+        let file = folder.appendingPathComponent(video.path)
+        let type = videoContentType(video.name)
+        if item.finished {
+            guard FileManager.default.fileExists(atPath: file.path) else { return nil }
+            return StreamServer.Source(
+                file: file, size: video.size,
+                available: { _, limit in limit }, wanted: { _ in }, type: type
+            )
+        }
+        guard let session else { return nil }
+        let index = Int32(video.index)
+        return StreamServer.Source(
+            file: file, size: video.size,
+            available: { offset, limit in tp_available(session, id, index, offset, limit) },
+            wanted: { offset in tp_stream(session, id, index, offset) },
+            type: type
+        )
     }
 
     /// Called as the app leaves the screen: iOS may stop it soon afterwards.
@@ -387,6 +550,16 @@ final class Downloads: ObservableObject {
             for file in item.skipped ?? [] {
                 tp_set_wanted(session, item.id, Int32(file), 0)
             }
+            tp_set_torrent_limits(
+                session, item.id,
+                Int32((item.downloadLimit ?? 0) * 1024), Int32((item.uploadLimit ?? 0) * 1024)
+            )
+            if item.sequential == true { tp_set_sequential(session, item.id, 1) }
+            let extra = settings.string(forKey: SettingKey.trackers) ?? ""
+            for line in extra.split(whereSeparator: \.isNewline) {
+                let address = line.trimmingCharacters(in: .whitespaces)
+                if address.contains("://") { tp_add_tracker(session, item.id, address) }
+            }
             return true
         }
         notice = "Could not add the torrent: \(String(cString: reason))"
@@ -396,6 +569,8 @@ final class Downloads: ObservableObject {
     private func tick() {
         guard let session else { return }
         tp_pump(session)
+        checkConditions()
+        checkSharing()
         let names = [
             "Queued", "Checking files", "Finding the file list", "Downloading",
             "Finished", "Seeding", "Allocating", "Checking saved data",
@@ -408,7 +583,7 @@ final class Downloads: ObservableObject {
             let described = names.indices.contains(state) ? names[state] : "State \(state)"
             let doing = item.paused
                 ? "Paused"
-                : waitingForWifi ? "Waiting for Wi-Fi" : waiting.contains(item.id) ? "Queued" : described
+                : waitingFor ?? (waiting.contains(item.id) ? "Queued" : described)
             status[item.id] = DownloadStatus(
                 state: NSLocalizedString(doing, comment: "What a download is doing"),
                 progress: Double(found.progress),
@@ -432,8 +607,12 @@ final class Downloads: ObservableObject {
             }
             if found.finished == 1, Date() > (settling[item.id] ?? .distantPast) {
                 // Finished torrents are not shared on unless asked for.
-                change(item.id) { $0.finished = true }
+                change(item.id) {
+                    $0.finished = true
+                    $0.finishedAt = Int64(Date().timeIntervalSince1970)
+                }
                 status[item.id] = nil
+                Notifier.shared.tell(NSLocalizedString("Download finished", comment: ""), name)
                 save()
             }
         }
@@ -446,6 +625,24 @@ final class Downloads: ObservableObject {
             save()
         }
         keepAwake()
+    }
+
+    /// Stops sharing finished torrents that have reached a limit.
+    private func checkSharing() {
+        guard let session, sharing else { return }
+        let ratio = settings.integer(forKey: SettingKey.seedRatio)
+        let minutes = settings.integer(forKey: SettingKey.seedMinutes)
+        guard ratio > 0 || minutes > 0 else { return }
+        for item in items where item.finished && !shared.contains(item.id) {
+            var found = TPStatus()
+            guard tp_status(session, item.id, &found) == 1 else { continue }
+            if sharingDone(
+                uploaded: found.uploadedEver, size: item.total, seedingSeconds: found.seedingSeconds,
+                ratioTenths: ratio, minutes: minutes
+            ) {
+                shared.insert(item.id)
+            }
+        }
     }
 
     private func countTraffic() {
@@ -476,7 +673,8 @@ final class Downloads: ObservableObject {
     private func keepAwake() {
         let wanted = settings.object(forKey: SettingKey.keepAwake) as? Bool ?? true
         UIApplication.shared.isIdleTimerDisabled =
-            ScreenAwake.watching || (wanted && items.contains { !$0.finished && !held($0) })
+            ScreenAwake.watching || ScreenAwake.sharing
+            || (wanted && items.contains { !$0.finished && !held($0) })
     }
 
     private func change(_ id: String, _ update: (inout DownloadItem) -> Void) {

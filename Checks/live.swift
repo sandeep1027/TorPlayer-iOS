@@ -50,6 +50,8 @@ let magnet = arguments[1]
 let work = arguments[2]
 let program = arguments[3]
 let startAt = Int(arguments[4]) ?? 0
+/// The only network interface the engine may use; empty means any.
+let interface = arguments.count > 5 ? arguments[5] : ""
 let log = Log()
 
 let folder = work + "/downloads"
@@ -58,7 +60,7 @@ for path in [folder, resume] {
     try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
 }
 
-guard let session = tp_create(folder, resume) else { fatalError("no engine") }
+guard let session = tp_create(folder, resume, interface) else { fatalError("no engine") }
 let key = String(magnet.components(separatedBy: "btih:")[1].prefix(40)).lowercased()
 var reason = [CChar](repeating: 0, count: 256)
 guard tp_add(session, key, magnet, 0, &reason, 256) == 1 else { fatalError(String(cString: reason)) }

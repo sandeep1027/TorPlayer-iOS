@@ -61,12 +61,20 @@ struct SettingsView: View {
                 }
                 .listRowBackground(Brand.card)
 
+                Section {
+                    NavigationLink("Download rules and clean-up") { DownloadRulesView() }
+                }
+                .listRowBackground(Brand.card)
+
+                PlaybackSection()
+
                 ServicesSection()
 
                 NetworkSection()
 
                 Section {
                     NavigationLink("Statistics") { StatisticsView() }
+                    NavigationLink("Diagnostics") { DiagnosticsView() }
                 }
                 .listRowBackground(Brand.card)
 

@@ -103,7 +103,7 @@ final class DirectDownloads: ObservableObject {
         task.taskDescription = "\(id)|\(file)"
         items.insert(DirectItem(id: id, name: name, file: file, size: size), at: 0)
         save()
-        task.resume()
+        if allowed { task.resume() }
     }
 
     func remove(_ item: DirectItem) {
@@ -113,6 +113,19 @@ final class DirectDownloads: ObservableObject {
         try? FileManager.default.removeItem(at: folder.appendingPathComponent(item.file).deletingLastPathComponent())
         items.removeAll { $0.id == item.id }
         save()
+    }
+
+    private var allowed = true
+
+    /// Holds direct downloads back, or lets them go on.
+    func allow(_ wanted: Bool) {
+        guard wanted != allowed else { return }
+        allowed = wanted
+        session.getAllTasks { tasks in
+            for task in tasks {
+                if wanted { task.resume() } else { task.suspend() }
+            }
+        }
     }
 
     func location(_ item: DirectItem) -> URL { folder.appendingPathComponent(item.file) }

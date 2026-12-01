@@ -23,6 +23,8 @@ typedef struct {
     int seeds;
     long long received; // bytes of file data since the app started
     long long sent;
+    long long uploadedEver;   // kept across restarts
+    long long seedingSeconds; // kept across restarts
     char name[256];
     char error[256];
 } TPStatus;
@@ -34,8 +36,23 @@ typedef struct {
 
 const char *tp_version(void);
 // Returns NULL if libtorrent cannot start. Files are saved under savePath, and
-// the data needed to carry on after a restart under resumePath.
-TPSession *tp_create(const char *savePath, const char *resumePath);
+// the data needed to carry on after a restart under resumePath. networkDevice
+// is as for tp_set_interface.
+TPSession *tp_create(const char *savePath, const char *resumePath, const char *networkDevice);
+// Sends all torrent traffic through one network interface, such as a VPN's.
+// A name that does not exist stops all traffic; an empty one allows any.
+void tp_set_interface(TPSession *session, const char *networkDevice);
+// Bytes per second for one torrent; 0 means no limit.
+void tp_set_torrent_limits(TPSession *session, const char *key, int download, int upload);
+// Downloading a file from start to end.
+void tp_set_sequential(TPSession *session, const char *key, int sequential);
+void tp_add_tracker(TPSession *session, const char *key, const char *url);
+// Lines of tab separated text: trackers (url, failures, message) or peers
+// (address, program, bytes down per second, up per second, percent).
+void tp_trackers(TPSession *session, const char *key, char *text, int length);
+void tp_peers(TPSession *session, const char *key, char *text, int length);
+// The latest problems the engine reported, one a line.
+void tp_log(TPSession *session, char *text, int length);
 void tp_destroy(TPSession *session);
 // Returns 1 on success; otherwise writes the reason into error.
 int tp_add(TPSession *session, const char *key, const char *magnet, int paused,
