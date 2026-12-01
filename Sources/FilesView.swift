@@ -52,6 +52,6 @@ struct FilesView: View {
                 }
             }
         }
-        .preferredColorScheme(.dark)
+        .themed()
     }
 }

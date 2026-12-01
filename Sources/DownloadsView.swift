@@ -33,11 +33,25 @@ struct DownloadsView: View {
                     }
                     .listRowBackground(Brand.card)
                 }
-                ForEach(downloads.items) { item in
+                ForEach(downloads.items.filter { !downloads.leaving.contains($0.id) }) { item in
                     row(item)
                         .listRowBackground(Brand.card)
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            Button("Remove", role: .destructive) { removing = item }
+                            Button("Delete files", role: .destructive) {
+                                downloads.removeSoon(item, deleteFiles: true, saved: saved)
+                            }
+                            Button("Remove") {
+                                downloads.removeSoon(item, deleteFiles: false, saved: saved)
+                            }
+                            .tint(.orange)
+                        }
+                        .swipeActions(edge: .leading) {
+                            if !item.finished {
+                                Button(item.paused ? "Resume" : "Pause") {
+                                    downloads.setPaused(item, !item.paused)
+                                }
+                                .tint(Brand.violet)
+                            }
                         }
                         .contextMenu {
                             Button { choosing = Watching(id: item.id) } label: {
@@ -51,12 +65,17 @@ struct DownloadsView: View {
                                     Label("Play on another device", systemImage: "wifi")
                                 }
                             }
+                            if item.finished {
+                                Button { downloads.export(item) } label: {
+                                    Label("Export to folder", systemImage: "folder.badge.plus")
+                                }
+                            }
                             Button(role: .destructive) { removing = item } label: {
                                 Label("Remove", systemImage: "trash")
                             }
                         }
                 }
-                .onMove { downloads.move(from: $0, to: $1) }
+                .onMove { if downloads.leaving.isEmpty { downloads.move(from: $0, to: $1) } }
                 DirectSection()
                 Section {
                     Text("Keep TorPlayer open while downloading: iOS pauses apps in the background. Others in a swarm can see your IP address.")
@@ -71,6 +90,21 @@ struct DownloadsView: View {
             .scrollContentBackground(.hidden)
             .background(Brand.background.ignoresSafeArea())
             .navigationTitle("Downloads")
+            .safeAreaInset(edge: .bottom) {
+                if !downloads.leaving.isEmpty {
+                    HStack {
+                        Text("Download removed")
+                        Spacer()
+                        Button("Undo") { downloads.undoRemoval() }
+                            .font(.headline)
+                    }
+                    .padding(14)
+                    .background(Brand.card, in: RoundedRectangle(cornerRadius: 14))
+                    .shadow(radius: 6)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
                     if downloads.items.count > 1 { EditButton() }

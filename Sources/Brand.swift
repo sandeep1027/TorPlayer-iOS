@@ -1,15 +1,40 @@
 import SwiftUI
+import UIKit
 
-/// The colours of the TorPlayer logo.
+/// The colours of the TorPlayer logo, in a dark and a light form.
 enum Brand {
-    private static let violetBlack = Color(red: 0x1A / 255.0, green: 0x10 / 255.0, blue: 0x2E / 255.0)
+    private static func colour(_ value: UInt32) -> UIColor {
+        UIColor(
+            red: CGFloat((value >> 16) & 0xff) / 255, green: CGFloat((value >> 8) & 0xff) / 255,
+            blue: CGFloat(value & 0xff) / 255, alpha: 1
+        )
+    }
+
+    private static func pair(_ dark: UInt32, _ light: UInt32) -> Color {
+        Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? colour(dark) : colour(light) })
+    }
+
     /// Pure black leaves OLED screens unlit, if chosen in Settings.
     static var background: Color {
-        UserDefaults.standard.bool(forKey: SettingKey.pureBlack) ? .black : violetBlack
+        pair(UserDefaults.standard.bool(forKey: SettingKey.pureBlack) ? 0x000000 : 0x1A102E, 0xF5F2FE)
     }
-    static let card = Color(red: 0x2B / 255.0, green: 0x1D / 255.0, blue: 0x4A / 255.0)
-    static let violet = Color(red: 0xA7 / 255.0, green: 0x8B / 255.0, blue: 0xFA / 255.0)
-    static let teal = Color(red: 0x5F / 255.0, green: 0xD0 / 255.0, blue: 0xC5 / 255.0)
+    static let card = pair(0x2B1D4A, 0xFFFFFF)
+    // Darker on a light background, so that text stays readable.
+    static let violet = pair(0xA78BFA, 0x6D45D9)
+    static let teal = pair(0x5FD0C5, 0x0F766E)
+}
+
+/// The look chosen in Settings: dark, light or the iPhone's own.
+private struct Themed: ViewModifier {
+    @AppStorage(SettingKey.theme) private var theme = "dark"
+
+    func body(content: Content) -> some View {
+        content.preferredColorScheme(theme == "light" ? .light : theme == "system" ? nil : .dark)
+    }
+}
+
+extension View {
+    func themed() -> some View { modifier(Themed()) }
 }
 
 /// The logo: a bar with a play triangle beneath it.

@@ -68,6 +68,8 @@ struct SettingsView: View {
 
                 PlaybackSection()
 
+                OutsideSection()
+
                 ServicesSection()
 
                 NetworkSection()
@@ -79,6 +81,8 @@ struct SettingsView: View {
                 .listRowBackground(Brand.card)
 
                 BackupSection()
+
+                UpdateSection()
 
                 Section("About") {
                     Text("TorPlayer \(version) · libtorrent \(String(cString: tp_version()))")
@@ -132,6 +136,7 @@ struct SettingsView: View {
 /// The person's own keys for the optional online services.
 private struct ServicesSection: View {
     @AppStorage(SettingKey.debrid) private var debrid = false
+    @AppStorage(SettingKey.cachedOnly) private var cachedOnly = false
     @State private var tmdb = Secret.tmdb.value
     @State private var subtitles = Secret.openSubtitles.value
     @State private var torbox = Secret.torbox.value
@@ -144,6 +149,7 @@ private struct ServicesSection: View {
             key("OpenSubtitles key", $subtitles, .openSubtitles)
             Toggle("Debrid services", isOn: $debrid)
             if debrid {
+                Toggle("Only torrents already cached", isOn: $cachedOnly)
                 key("TorBox token", $torbox, .torbox)
                 key("Real-Debrid token", $realDebrid, .realDebrid)
                 Button("Check debrid accounts") { check() }

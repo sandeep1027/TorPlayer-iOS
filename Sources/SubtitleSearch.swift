@@ -70,7 +70,7 @@ struct SubtitleSearchView: View {
                 }
             }
         }
-        .preferredColorScheme(.dark)
+        .themed()
     }
 
     private var client: SubtitleClient {

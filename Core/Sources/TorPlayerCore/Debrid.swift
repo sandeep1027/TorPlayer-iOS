@@ -173,10 +173,16 @@ public struct DebridClient: Sendable {
 
     /// Adds a magnet link and waits until the files can be listed.
     public func resolve(
-        _ magnet: String, progress: @escaping @Sendable (String) -> Void = { _ in }
+        _ magnet: String, cachedOnly: Bool = false,
+        progress: @escaping @Sendable (String) -> Void = { _ in }
     ) async throws -> DebridTorrent {
+        if cachedOnly && provider == .realDebrid {
+            guard try await isCached(magnet) else {
+                throw DebridError("This torrent is not cached on Real-Debrid.")
+            }
+        }
         progress("Adding to \(provider.label)")
-        let id = try await add(magnet)
+        let id = try await add(magnet, cachedOnly: cachedOnly)
         var last = "queued"
         for _ in 0..<attempts {
             let torrent = try await status(id)
@@ -229,7 +235,16 @@ public struct DebridClient: Sendable {
         throw DebridError("Real-Debrid took too long making the file ready.")
     }
 
-    private func add(_ magnet: String) async throws -> String {
+    /// Whether Real-Debrid already holds the torrent.
+    private func isCached(_ magnet: String) async throws -> Bool {
+        guard let hash = parseMagnet(magnet)?.infoHash else { return false }
+        let response = try await send("/torrents/instantAvailability/\(hash)")
+        guard response.ok, let found = json(response.body) else { return false }
+        let entry = found.raw.first { $0.key.lowercased() == hash }?.value
+        return !((JSONObject(entry)?.raw["rd"] as? [Any]) ?? []).isEmpty
+    }
+
+    private func add(_ magnet: String, cachedOnly: Bool) async throws -> String {
         if provider == .realDebrid {
             let found = try checked(
                 await send("/torrents/addMagnet", method: "POST", form: [("magnet", magnet)]), "add magnet"
@@ -240,6 +255,7 @@ public struct DebridClient: Sendable {
         let found = try checked(
             await send("/v1/api/torrents/createtorrent", method: "POST", multipart: [
                 ("magnet", magnet), ("seed", "3"), ("allow_zip", "false"), ("as_queued", "false"),
+                ("add_only_if_cached", cachedOnly ? "true" : "false"),
             ]),
             "add torrent"
         )

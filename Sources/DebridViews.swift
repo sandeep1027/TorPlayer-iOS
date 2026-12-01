@@ -219,6 +219,9 @@ struct DebridView: View {
     @State private var message = ""
     @State private var busy = false
     @State private var playing: PlayingVideo?
+    @AppStorage(SettingKey.player) private var player = ""
+    @AppStorage(SettingKey.cachedOnly) private var cachedOnly = false
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         NavigationStack {
@@ -277,7 +280,7 @@ struct DebridView: View {
                 PlayerScreen(video: video) { playing = nil }
             }
         }
-        .preferredColorScheme(.dark)
+        .themed()
     }
 
     private func client(_ service: DebridProvider) -> DebridClient {
@@ -290,7 +293,7 @@ struct DebridView: View {
         message = "Adding to \(service.label)…"
         Task {
             do {
-                torrent = try await client(service).resolve(magnet) { status in
+                torrent = try await client(service).resolve(magnet, cachedOnly: cachedOnly) { status in
                     Task { @MainActor in
                         if busy { message = status }
                     }
@@ -311,7 +314,14 @@ struct DebridView: View {
             do {
                 let link = try await client(provider).link(torrent, file)
                 guard let url = URL(string: link) else { throw DebridError("The link could not be read.") }
-                if watch {
+                if watch, let other = externalPlayerLink(player, video: link), let address = URL(string: other) {
+                    message = ""
+                    openURL(address) { opened in
+                        if !opened {
+                            playing = PlayingVideo(url: url, title: file.name, useVLC: true)
+                        }
+                    }
+                } else if watch {
                     playing = PlayingVideo(url: url, title: file.name, useVLC: true)
                     message = ""
                 } else {

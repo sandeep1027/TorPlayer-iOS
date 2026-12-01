@@ -9,7 +9,33 @@ struct SearchView: View {
     @State private var chosen: TorrentResult?
     @State private var browsing: BrowseSite?
 
+    @Environment(\.horizontalSizeClass) private var width
+
+    /// Room for the details beside the list.
+    private var wide: Bool { width == .regular }
+
     var body: some View {
+        HStack(spacing: 0) {
+            results
+            if wide {
+                Divider()
+                Group {
+                    if let chosen {
+                        ResultDetail(result: chosen)
+                            .id(chosen.id)
+                    } else {
+                        Text("Choose a result to see it here.")
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(Brand.background.ignoresSafeArea())
+                    }
+                }
+                .frame(width: 380)
+            }
+        }
+    }
+
+    private var results: some View {
         NavigationStack {
             List {
                 Section {
@@ -100,7 +126,7 @@ struct SearchView: View {
                     Label("Filters", systemImage: "slider.horizontal.3")
                 }
             }
-            .sheet(item: $chosen) {
+            .sheet(item: Binding(get: { wide ? nil : chosen }, set: { chosen = $0 })) {
                 ResultDetail(result: $0)
                     .environmentObject(downloads)
                     .environmentObject(saved)

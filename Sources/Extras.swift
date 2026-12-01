@@ -43,7 +43,7 @@ struct ShareView: View {
                 ScreenAwake.sharing = false
             }
         }
-        .preferredColorScheme(.dark)
+        .themed()
     }
 
     private func start() async {
@@ -150,7 +150,7 @@ struct DetailsView: View {
                 }
             }
         }
-        .preferredColorScheme(.dark)
+        .themed()
     }
 
     private func options(_ item: DownloadItem, download: Int? = nil, upload: Int? = nil, sequential: Bool? = nil) {

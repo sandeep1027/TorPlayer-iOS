@@ -3,6 +3,8 @@ import SwiftUI
 
 @main
 struct TorPlayerTestApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+
     init() {
         // Before anything is looked up.
         EncryptedDNS.apply()
@@ -15,7 +17,7 @@ struct TorPlayerTestApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
-                .preferredColorScheme(.dark)
+                .themed()
                 .tint(Brand.violet)
         }
     }

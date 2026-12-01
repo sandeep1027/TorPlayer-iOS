@@ -13,6 +13,9 @@ struct WatchView: View {
     @State private var playing: PlayingVideo?
     @State private var preparing = false
     @State private var started = false
+    /// A file being handed to another app.
+    @State private var handing: HandedFile?
+    @AppStorage(SettingKey.player) private var player = ""
     /// The video being offered to another device.
     @State private var sharing: VideoEntry?
 
@@ -43,12 +46,15 @@ struct WatchView: View {
                 }
             }
         }
-        .preferredColorScheme(.dark)
+        .themed()
         .onAppear {
             downloads.bringForward(id)
             startIfObvious()
         }
         .onChange(of: videos) { _ in startIfObvious() }
+        .sheet(item: $handing) { file in
+            ActivityView(url: file.url)
+        }
         .sheet(item: $sharing) { video in
             ShareView(id: id, video: video).environmentObject(downloads)
         }
@@ -146,6 +152,12 @@ struct WatchView: View {
         downloads.notice = ""
         Task {
             if let address = await downloads.playbackAddress(id, video) {
+                // Another app can only be given a file that is complete.
+                if !player.isEmpty && !address.streaming {
+                    handing = HandedFile(url: address.url)
+                    preparing = false
+                    return
+                }
                 let key = Saved.key(id, video.index)
                 playing = PlayingVideo(
                     url: address.url,
@@ -163,4 +175,9 @@ struct WatchView: View {
             preparing = false
         }
     }
+}
+
+private struct HandedFile: Identifiable {
+    let id = UUID()
+    let url: URL
 }

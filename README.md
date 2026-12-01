@@ -21,7 +21,9 @@ It has these parts:
 
 MP4 and MOV open in Apple's player, MKV and other formats in VLC's. Downloads run while the app is open, or while a video keeps playing in the background.
 
-Not on iPhone: Android TV and tablet layouts, the in-app updater, a light theme, and picture in picture for videos in VLC's player.
+Also: dark, light and system themes, details beside search results on iPad, a player that turns sideways, picture sizes, swipes for brightness and volume, undo after removing, other players, an export folder and an update check.
+
+Not on iPhone: an Apple TV version, and picture in picture for videos in VLC's player (MobileVLCKit 3.7.5 does not offer it; its 4.0 alpha does).
 
 This product uses the TMDB API but is not endorsed or certified by TMDB.
 

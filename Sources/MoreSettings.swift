@@ -128,6 +128,8 @@ struct PlaybackSection: View {
     @AppStorage(SettingKey.subtitleLanguage) private var language = ""
     @AppStorage(SettingKey.autoSubtitles) private var automatic = false
     @AppStorage(SettingKey.pureBlack) private var pureBlack = false
+    @AppStorage(SettingKey.theme) private var theme = "dark"
+    @AppStorage(SettingKey.turnPlayer) private var turn = true
 
     private let languages = [
         ("", "As in the video"), ("en", "English"), ("es", "Español"), ("fr", "Français"), ("hi", "हिन्दी"),
@@ -137,13 +139,21 @@ struct PlaybackSection: View {
     var body: some View {
         Section {
             Toggle("Keep playing in the background", isOn: $background)
+            Toggle("Turn videos sideways", isOn: $turn)
             Picker("Preferred subtitles", selection: $language) {
                 ForEach(languages, id: \.0) { Text($0.1).tag($0.0) }
             }
             if !language.isEmpty {
                 Toggle("Fetch missing subtitles", isOn: $automatic)
             }
-            Toggle("Black background", isOn: $pureBlack)
+            Picker("Theme", selection: $theme) {
+                Text("Dark").tag("dark")
+                Text("Light").tag("light")
+                Text("System").tag("system")
+            }
+            if theme != "light" {
+                Toggle("Black background", isOn: $pureBlack)
+            }
         } header: {
             Text("Playback and appearance")
         } footer: {

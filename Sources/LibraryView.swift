@@ -18,6 +18,7 @@ struct LibraryView: View {
     @State private var removing: DownloadItem?
     @State private var openingFile = false
     @AppStorage(SettingKey.libraryGrid) private var grid = false
+    @Environment(\.horizontalSizeClass) private var width
 
     private var entries: [DownloadItem] {
         var found = downloads.recent.filter { $0.finished && !downloads.videos(of: $0).isEmpty }
@@ -44,7 +45,10 @@ struct LibraryView: View {
                     .listRowBackground(Brand.card)
                 }
                 if grid && !found.isEmpty {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 12)], spacing: 16) {
+                    LazyVGrid(
+                        columns: [GridItem(.adaptive(minimum: width == .regular ? 140 : 100), spacing: 12)],
+                        spacing: 16
+                    ) {
                         ForEach(found) { tile($0) }
                     }
                     .listRowBackground(Color.clear)
@@ -118,7 +122,7 @@ struct LibraryView: View {
             watching = Watching(id: item.id)
         } label: {
             VStack(spacing: 6) {
-                Poster(title: item.name, width: 100)
+                Poster(title: item.name, width: width == .regular ? 130 : 100)
                 Text(item.name)
                     .font(.caption)
                     .lineLimit(2)
@@ -134,6 +138,9 @@ struct LibraryView: View {
         .contextMenu {
             Button { saved.toggleFavourite(item.id) } label: {
                 Label(saved.isFavourite(item.id) ? "Remove favourite" : "Favourite", systemImage: "star")
+            }
+            Button { downloads.export(item) } label: {
+                Label("Export to folder", systemImage: "folder.badge.plus")
             }
             Button(role: .destructive) { removing = item } label: {
                 Label("Remove", systemImage: "trash")

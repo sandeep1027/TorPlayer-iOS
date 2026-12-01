@@ -75,6 +75,13 @@ enum SettingKey {
     static let subtitleLanguage = "preferredSubtitle"
     static let autoSubtitles = "autoSubtitles"
 
+    static let theme = "theme"
+    static let turnPlayer = "turnPlayer"
+    /// "", "share", "vlc" or "infuse".
+    static let player = "externalPlayer"
+    static let autoExport = "autoExport"
+    static let cachedOnly = "debridCachedOnly"
+
     static let debrid = "debrid"
     static let dns = "dns"
     static let dnsAddress = "dnsAddress"
@@ -84,9 +91,10 @@ enum SettingKey {
     ]
     static let switches = [
         wifiOnly, keepSharing, keepAwake, aliveOnly, debrid, chargingOnly, vpnOnly, scheduled, notify,
-        deleteWatched, deleteStreamed, pureBlack, libraryGrid, background, autoSubtitles,
+        deleteWatched, deleteStreamed, pureBlack, libraryGrid, background, autoSubtitles, cachedOnly,
+        turnPlayer,
     ]
-    static let texts = [dns, dnsAddress, trackers, subtitleLanguage]
+    static let texts = [dns, dnsAddress, trackers, subtitleLanguage, theme, player]
 }
 
 @MainActor
@@ -96,9 +104,13 @@ final class Downloads: ObservableObject {
     /// Why every download is held back just now, or nil.
     @Published private(set) var waitingFor: String?
     @Published var notice = ""
+    /// Swiped away but not yet removed.
+    @Published private(set) var leaving: Set<String> = []
 
     private var session: OpaquePointer?
     private var ticking: Task<Void, Never>?
+    private var removal: Task<Void, Never>?
+    private var finishRemoval: (() -> Void)?
     private var ticks = 0
     private let server = StreamServer()
     /// The only network interface torrents may use; empty means any.
@@ -220,7 +232,7 @@ final class Downloads: ObservableObject {
     }
 
     private func held(_ item: DownloadItem) -> Bool {
-        if item.paused || waitingFor != nil { return true }
+        if item.paused || waitingFor != nil || leaving.contains(item.id) { return true }
         if item.finished { return !sharing || shared.contains(item.id) }
         return queued.contains(item.id)
     }
@@ -345,6 +357,45 @@ final class Downloads: ObservableObject {
         applyHolds()
         save()
         keepAwake()
+    }
+
+    /// Hides a download and removes it a few seconds later, unless undone. If
+    /// the app is closed meanwhile, nothing is removed.
+    func removeSoon(_ item: DownloadItem, deleteFiles: Bool, saved: Saved) {
+        // An earlier one can no longer be undone.
+        finishRemoval?()
+        removal?.cancel()
+        leaving = [item.id]
+        applyHolds()
+        finishRemoval = { [weak self] in
+            guard let self, let found = self.item(item.id) else { return }
+            self.finishRemoval = nil
+            self.leaving = []
+            self.remove(found, deleteFiles: deleteFiles)
+            saved.forget(item.id)
+        }
+        removal = Task {
+            try? await Task.sleep(nanoseconds: 6_000_000_000)
+            if !Task.isCancelled { finishRemoval?() }
+        }
+    }
+
+    func undoRemoval() {
+        removal?.cancel()
+        finishRemoval = nil
+        leaving = []
+        applyHolds()
+    }
+
+    /// Copies a finished download to the export folder.
+    func export(_ item: DownloadItem) {
+        guard let path = item.videos?.first?.path ?? item.file,
+              let top = path.split(separator: "/").first, top != "..", top != "."
+        else {
+            Exporter.shared.message = "There is nothing to export."
+            return
+        }
+        Exporter.shared.copy(folder.appendingPathComponent(String(top)))
     }
 
     /// Changes the order of the queue.
@@ -613,6 +664,9 @@ final class Downloads: ObservableObject {
                 }
                 status[item.id] = nil
                 Notifier.shared.tell(NSLocalizedString("Download finished", comment: ""), name)
+                if settings.bool(forKey: SettingKey.autoExport), let done = self.item(item.id) {
+                    export(done)
+                }
                 save()
             }
         }

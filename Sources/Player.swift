@@ -41,7 +41,21 @@ private var playsInBackground: Bool {
     UserDefaults.standard.object(forKey: SettingKey.background) as? Bool ?? true
 }
 
+private var turnsSideways: Bool {
+    UserDefaults.standard.object(forKey: SettingKey.turnPlayer) as? Bool ?? true
+}
+
 private let sleepChoices = [15, 30, 45, 60]
+
+/// Turns the picture between sideways and upright.
+private struct TurnButton: View {
+    var body: some View {
+        Button { Orientation.turn(sideways: !Orientation.sideways) } label: {
+            MenuIcon(name: "rotate.right")
+        }
+        .accessibilityLabel("Turn the screen")
+    }
+}
 
 /// A video over the whole screen, in whichever player can open it.
 struct PlayerScreen: View {
@@ -63,14 +77,38 @@ struct PlayerScreen: View {
             try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
             try? AVAudioSession.sharedInstance().setActive(true)
             ScreenAwake.players += 1
+            if turnsSideways && ScreenAwake.players == 1 { Orientation.turn(sideways: true) }
         }
         .onDisappear {
             ScreenAwake.players -= 1
             if !ScreenAwake.watching {
+                if Orientation.sideways { Orientation.turn(sideways: false) }
                 try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
             }
         }
     }
+}
+
+/// The phone's volume, set through the system's own slider kept off screen.
+@MainActor
+private final class Volume {
+    let view = MPVolumeView(frame: CGRect(x: -3000, y: -3000, width: 100, height: 40))
+
+    var level: Float { AVAudioSession.sharedInstance().outputVolume }
+
+    func set(_ value: Float) {
+        guard let slider = view.subviews.compactMap({ $0 as? UISlider }).first else { return }
+        slider.value = min(max(value, 0), 1)
+        slider.sendActions(for: .valueChanged)
+    }
+}
+
+private struct VolumeHost: UIViewRepresentable {
+    let volume: Volume
+
+    func makeUIView(context: Context) -> MPVolumeView { volume.view }
+
+    func updateUIView(_ view: MPVolumeView, context: Context) {}
 }
 
 private struct MenuIcon: View {
@@ -96,6 +134,7 @@ private struct CloseButton: View {
 /// Apple's own controls, with picture in picture and the lock screen.
 private struct SystemPlayer: UIViewControllerRepresentable {
     let player: AVPlayer
+    let gravity: AVLayerVideoGravity
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let controller = AVPlayerViewController()
@@ -107,6 +146,7 @@ private struct SystemPlayer: UIViewControllerRepresentable {
 
     func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {
         if controller.player !== player { controller.player = player }
+        controller.videoGravity = gravity
     }
 }
 
@@ -117,6 +157,7 @@ private struct ApplePlayerView: View {
     @State private var observer: Any?
     @State private var sleeping: Task<Void, Never>?
     @State private var sleepMinutes = 0
+    @State private var gravity = AVLayerVideoGravity.resizeAspect
 
     var body: some View {
         // The buttons sit above the player so that they do not cover its controls.
@@ -129,6 +170,15 @@ private struct ApplePlayerView: View {
                         .accessibilityLabel("Next episode")
                 }
                 Menu {
+                    Button("Fit") { gravity = .resizeAspect }
+                    Button("Fill, cutting the edges") { gravity = .resizeAspectFill }
+                    Button("Stretch") { gravity = .resize }
+                } label: {
+                    MenuIcon(name: "aspectratio")
+                }
+                .accessibilityLabel("Picture size")
+                TurnButton()
+                Menu {
                     ForEach(sleepChoices, id: \.self) { minutes in
                         Button("\(minutes) min") { sleep(after: minutes) }
                     }
@@ -140,7 +190,7 @@ private struct ApplePlayerView: View {
             }
             .padding(.horizontal, 12)
             if let player {
-                SystemPlayer(player: player)
+                SystemPlayer(player: player, gravity: gravity)
             } else {
                 Spacer()
             }
@@ -261,6 +311,8 @@ final class VLCModel: ObservableObject {
     @Published private(set) var subtitleDelay = 0.0
     @Published private(set) var audioDelay = 0.0
     @Published private(set) var sleepMinutes = 0
+    @Published private(set) var fit = PictureFit.fit
+    private var screen = CGSize.zero
 
     private var watching: Task<Void, Never>?
     private var video: PlayingVideo?
@@ -364,6 +416,28 @@ final class VLCModel: ObservableObject {
     func sleep(after minutes: Int) {
         sleepMinutes = minutes
         sleepAt = minutes > 0 ? Date().addingTimeInterval(Double(minutes) * 60) : nil
+    }
+
+    func shape(_ wanted: PictureFit) {
+        fit = wanted
+        applyShape()
+    }
+
+    /// The room the picture has, which changes when the phone is turned.
+    func resize(to size: CGSize) {
+        screen = size
+        applyShape()
+    }
+
+    private func applyShape() {
+        let wanted = fit.geometry(width: Int(screen.width), height: Int(screen.height))
+        // VLC copies the text, which can then be freed.
+        let aspect = wanted.aspect.map { strdup($0) } ?? nil
+        let crop = wanted.crop.map { strdup($0) } ?? nil
+        player.videoAspectRatio = aspect
+        player.videoCropGeometry = crop
+        free(aspect)
+        free(crop)
     }
 
     func delaySubtitles(by change: Double?) {
@@ -532,6 +606,11 @@ private struct VLCPlayerView: View {
     @State private var controls = true
     /// Where the finger is while the slider is being dragged.
     @State private var dragging: Double?
+    @State private var volume = Volume()
+    /// The level when a swipe began, and what to show while it lasts.
+    @State private var swipeStart: Double?
+    @State private var level: (icon: String, value: Double)?
+    @State private var brightness = Double(UIScreen.main.brightness)
     @State private var searchingSubtitles = false
     @State private var pickingSubtitle = false
 
@@ -539,10 +618,28 @@ private struct VLCPlayerView: View {
         ZStack {
             VLCSurface(model: model, video: video)
                 .ignoresSafeArea()
-            // A tap shows the controls; two taps on a side skip.
+            VolumeHost(volume: volume)
+                .frame(width: 1, height: 1)
+                .opacity(0.01)
+                .allowsHitTesting(false)
+            // A tap shows the controls; two taps on a side skip; swiping up or
+            // down changes brightness on the left and volume on the right.
             HStack(spacing: 0) {
                 touchArea(-10)
                 touchArea(10)
+            }
+            .background(GeometryReader { area in
+                Color.clear
+                    .onAppear { model.resize(to: area.size) }
+                    .onChange(of: area.size) { model.resize(to: $0) }
+            })
+            if let level {
+                Label("\(Int(level.value * 100))%", systemImage: level.icon)
+                    .padding(12)
+                    .background(.black.opacity(0.7), in: Capsule())
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .padding(.top, 70)
+                    .allowsHitTesting(false)
             }
             if model.failed {
                 Text("This file cannot be played.")
@@ -571,7 +668,11 @@ private struct VLCPlayerView: View {
             if now == .background { model.enterBackground() }
             if now == .active { model.becomeActive() }
         }
-        .onDisappear { model.stop() }
+        .onDisappear {
+            model.stop()
+            // Brightness belongs to the rest of the phone again.
+            UIScreen.main.brightness = CGFloat(brightness)
+        }
         .sheet(isPresented: $searchingSubtitles) {
             SubtitleSearchView(title: video.title) { model.addSubtitle($0) }
         }
@@ -592,6 +693,30 @@ private struct VLCPlayerView: View {
             .contentShape(Rectangle())
             .onTapGesture(count: 2) { model.skip(seconds) }
             .onTapGesture { controls.toggle() }
+            .gesture(
+                DragGesture(minimumDistance: 24)
+                    .onChanged { drag in swipe(drag, volumeSide: seconds > 0) }
+                    .onEnded { _ in
+                        swipeStart = nil
+                        level = nil
+                    }
+            )
+    }
+
+    private func swipe(_ drag: DragGesture.Value, volumeSide: Bool) {
+        if swipeStart == nil {
+            // Sideways swipes are left alone.
+            guard abs(drag.translation.height) > abs(drag.translation.width) else { return }
+            swipeStart = volumeSide ? Double(volume.level) : Double(UIScreen.main.brightness)
+        }
+        guard let swipeStart else { return }
+        let value = min(max(swipeStart - Double(drag.translation.height) / 300, 0), 1)
+        if volumeSide {
+            volume.set(Float(value))
+        } else {
+            UIScreen.main.brightness = CGFloat(value)
+        }
+        level = (volumeSide ? "speaker.wave.2.fill" : "sun.max.fill", value)
     }
 
     private var top: some View {
@@ -602,6 +727,7 @@ private struct VLCPlayerView: View {
                 .lineLimit(1)
                 .shadow(color: .black, radius: 2)
             Spacer()
+            TurnButton()
             moreMenu
             audioMenu
             subtitleMenu
@@ -613,6 +739,11 @@ private struct VLCPlayerView: View {
             Menu("Speed") {
                 ForEach([Float(0.5), 0.75, 1, 1.25, 1.5, 2], id: \.self) { speed in
                     choice("\(speed.formatted())x", speed == model.rate) { model.setRate(speed) }
+                }
+            }
+            Menu("Picture size") {
+                ForEach(PictureFit.allCases) { fit in
+                    choice(fit.label, fit == model.fit) { model.shape(fit) }
                 }
             }
             Menu("Sleep timer") {

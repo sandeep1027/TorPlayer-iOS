@@ -233,7 +233,7 @@ struct SiteBrowserView: View {
             WebPage(view: browser.view)
         }
         .background(Brand.background.ignoresSafeArea())
-        .preferredColorScheme(.dark)
+        .themed()
         .confirmationDialog(
             browser.pick?.name ?? "",
             isPresented: Binding(get: { browser.pick != nil }, set: { if !$0 { browser.pick = nil } }),

@@ -266,7 +266,7 @@ private struct RuleEditor: View {
                 }
             }
         }
-        .preferredColorScheme(.dark)
+        .themed()
     }
 }
 
