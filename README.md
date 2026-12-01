@@ -1,6 +1,8 @@
-# TorPlayer iOS test
+# TorPlayer for iPhone and iPad
 
-An early iOS version of [TorPlayer](https://github.com/sandeep1027/TorApp), built without a Mac or an Xcode download and installed by sideloading.
+TorPlayer finds torrents, downloads them and plays the videos on your device. It is the iOS version of [TorPlayer for Android](https://github.com/sandeep1027/TorApp).
+
+[Download the latest release](https://github.com/sandeep1027/TorPlayer-iOS/releases/latest) · iOS 16 or later · installed by sideloading, not from the App Store
 
 It has these parts:
 
@@ -25,18 +27,12 @@ The look uses soft cards with a floating tab bar. Also: dark, light and system t
 
 Not on iPhone: an Apple TV version, and picture in picture for videos in VLC's player (MobileVLCKit 3.7.5 does not offer it; its 4.0 alpha does).
 
-This product uses the TMDB API but is not endorsed or certified by TMDB.
-
 | Folder | Contents |
 |---|---|
 | `Core` | Search sources, magnet links, sorting and formatting in Swift, with tests (`swift test --package-path Core`) |
 | `Sources` | The SwiftUI app |
 | `Engine` | A C++ wrapper around [libtorrent](https://libtorrent.org) (BSD licence), built with Boost headers by `Engine/build.sh` on the build machine |
 | `Vendor` | `fetch.sh` downloads VideoLAN's [MobileVLCKit](https://code.videolan.org/videolan/VLCKit) 3.7.5 (LGPL 2.1) on the build machine and checks it. It is linked as a separate framework |
-
-## Build
-
-This folder is meant to be the root of its own GitHub repository. Pushing to `main`, or running **Build unsigned IPA** from the Actions tab, produces the artifact `TorPlayerTest-ipa`. Download it and unzip it to get `TorPlayerTest-unsigned.ipa`.
 
 ## Install
 
@@ -47,13 +43,23 @@ This folder is meant to be the root of its own GitHub repository. Pushing to `ma
 
 With a free Apple ID the app normally stops opening after 7 days; install it again.
 
-## What to check
+## Privacy and legal
 
-| Test | Expected |
-|---|---|
-| Search, then **Watch now** on a film with many seeders | It starts playing before the download finishes |
-| Seek forward while it is still downloading | It waits, then carries on |
-| Close the player and open the same video again | It resumes where it stopped |
-| Finish a download | It appears in the Library |
-| Turn on Wi-Fi only and leave Wi-Fi | Downloads wait |
-| Tap a magnet link in Safari | TorPlayer asks before adding it |
+- TorPlayer does not host or index content. It queries public indexes and joins the BitTorrent network directly from your device.
+- **Downloading or sharing copyrighted material may be illegal where you live. You are responsible for what you download and share.**
+- The sites you search see your requests, and other peers see your IP address.
+- TorPlayer is not affiliated with the Tor Project and does not use the Tor network.
+
+## Build
+
+Pushing to `main`, or running **Build unsigned IPA** from the Actions tab, builds on GitHub's Mac and produces the artifact `TorPlayerTest-ipa`.
+
+## Credits
+
+Developed by [sandeep](https://github.com/sandeep1027).
+
+- Inspired by [torlink](https://github.com/baairon/torlink) by baairon.
+- Torrents by [libtorrent](https://libtorrent.org) (BSD licence) with [Boost](https://www.boost.org) (Boost Software Licence).
+- Video by VideoLAN's [MobileVLCKit](https://code.videolan.org/videolan/VLCKit) (LGPL 2.1), linked as a separate framework.
+- The licence texts are in the app under **Settings, Credits, Licences**.
+- This product uses the TMDB API but is not endorsed or certified by TMDB.

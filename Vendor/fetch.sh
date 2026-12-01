@@ -19,6 +19,13 @@ if [ -z "$found" ]; then
     exit 1
 fi
 mv "$found" .
+# Its licence goes into the app too, kept inside the folder that is cached.
+licence=$(find work -iname 'COPYING*' -type f | head -n 1)
+if [ -z "$licence" ]; then
+    echo "error: the archive has no licence file"
+    exit 1
+fi
+cp "$licence" MobileVLCKit.xcframework/MobileVLCKit.txt
 rm -rf work
 
 for binary in MobileVLCKit.xcframework/ios-*/MobileVLCKit.framework/MobileVLCKit; do

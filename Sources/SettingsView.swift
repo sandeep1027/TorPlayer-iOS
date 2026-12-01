@@ -93,6 +93,17 @@ struct SettingsView: View {
                     Text("Videos Apple's player cannot open use VideoLAN's MobileVLCKit (LGPL 2.1).")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                }
+                .listRowBackground(Brand.card)
+
+                Section("Credits") {
+                    if let made = URL(string: "https://github.com/sandeep1027") {
+                        Link("Developed by sandeep", destination: made)
+                    }
+                    if let from = URL(string: "https://github.com/baairon/torlink") {
+                        Link("Inspired by torlink by baairon", destination: from)
+                    }
+                    NavigationLink("Licences") { LicencesView() }
                     link("Source code", "https://github.com/sandeep1027/TorPlayer-iOS")
                     link("VLCKit", "https://code.videolan.org/videolan/VLCKit")
                     link("libtorrent", "https://libtorrent.org")
@@ -220,5 +231,46 @@ private struct NetworkSection: View {
         .listRowBackground(Brand.card)
         .onChange(of: dns) { _ in EncryptedDNS.apply() }
         .onChange(of: address) { _ in EncryptedDNS.apply() }
+    }
+}
+
+/// The licences of the libraries inside the app, as they came with their sources.
+private struct LicencesView: View {
+    private struct Library: Identifiable {
+        let id: String
+        let file: String
+    }
+
+    private let libraries = [
+        Library(id: "libtorrent", file: "libtorrent"),
+        Library(id: "Boost", file: "boost"),
+        Library(id: "MobileVLCKit", file: "MobileVLCKit"),
+    ]
+
+    var body: some View {
+        List(libraries) { library in
+            NavigationLink(library.id) {
+                ScrollView {
+                    Text(verbatim: text(library.file))
+                        .font(.caption.monospaced())
+                        .textSelection(.enabled)
+                        .padding(16)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .background(Brand.background.ignoresSafeArea())
+                .navigationTitle(library.id)
+            }
+            .listRowBackground(Brand.card)
+        }
+        .scrollContentBackground(.hidden)
+        .background(Brand.background.ignoresSafeArea())
+        .navigationTitle("Licences")
+    }
+
+    private func text(_ name: String) -> String {
+        guard let url = Bundle.main.url(forResource: name, withExtension: "txt", subdirectory: "Licenses"),
+              let found = try? String(contentsOf: url, encoding: .utf8)
+        else { return "The licence text is missing from this build." }
+        return found
     }
 }

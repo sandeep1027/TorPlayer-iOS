@@ -74,6 +74,10 @@ jobs:
           # The player library also carries 32-bit code, which no device on iOS 16 can run.
           vlc=Payload/TorPlayerTest.app/Frameworks/MobileVLCKit.framework/MobileVLCKit
           lipo "$vlc" -thin arm64 -output "$vlc"
+          licences=Payload/TorPlayerTest.app/Licenses
+          mkdir "$licences"
+          cp Engine/lib/libtorrent.txt Engine/lib/boost.txt \
+              Vendor/MobileVLCKit.xcframework/MobileVLCKit.txt "$licences/"
           zip -qry TorPlayerTest-unsigned.ipa Payload
           ls -l TorPlayerTest-unsigned.ipa
 

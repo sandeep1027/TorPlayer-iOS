@@ -23,6 +23,9 @@ fetch "https://github.com/boostorg/boost/releases/download/boost-$BOOST/boost-$B
 
 BOOST_DIR="$PWD/work/boost-$BOOST"
 test -f "$BOOST_DIR/boost/version.hpp"
+# Their licences go into the app, beside the code built from them.
+cp "work/libtorrent-rasterbar-$LIBTORRENT/LICENSE" lib/libtorrent.txt
+cp "$BOOST_DIR/LICENSE_1_0.txt" lib/boost.txt
 
 if [ "${PLATFORM:-ios}" = mac ]; then
     build=work/build-mac
