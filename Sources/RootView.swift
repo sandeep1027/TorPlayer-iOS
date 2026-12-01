@@ -1,5 +1,6 @@
 import SwiftUI
 import TorPlayerCore
+import UIKit
 
 enum AppTab: Hashable {
     case home, search, downloads, library, settings
@@ -14,31 +15,37 @@ struct RootView: View {
     @StateObject private var saved = Saved()
     @StateObject private var search = SearchModel()
     @State private var tab = AppTab.home
+    /// Screens made so far; they are kept, so that each stays where it was left.
+    @State private var visited: Set<AppTab> = [.home]
+    @State private var typing = false
     /// A magnet link handed over by another app, waiting to be confirmed.
     @State private var offered: String?
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
-        TabView(selection: $tab) {
-            HomeView(search: search) { query in
-                search.query = query
-                search.search()
-                tab = .search
+        VStack(spacing: 0) {
+            ZStack {
+                page(.home) {
+                    HomeView(search: search) { query in
+                        search.query = query
+                        search.search()
+                        tab = .search
+                    }
+                }
+                page(.search) { SearchView(model: search) }
+                page(.downloads) { DownloadsView() }
+                page(.library) { LibraryView() }
+                page(.settings) { SettingsView(shown: tab == .settings) }
             }
-            .tabItem { Label("Home", systemImage: "house") }
-            .tag(AppTab.home)
-            SearchView(model: search)
-                .tabItem { Label("Search", systemImage: "magnifyingglass") }
-                .tag(AppTab.search)
-            DownloadsView()
-                .tabItem { Label("Downloads", systemImage: "arrow.down.circle") }
-                .tag(AppTab.downloads)
-            LibraryView()
-                .tabItem { Label("Library", systemImage: "square.stack") }
-                .tag(AppTab.library)
-            SettingsView()
-                .tabItem { Label("Settings", systemImage: "gearshape") }
-                .tag(AppTab.settings)
+            // The keyboard needs the room.
+            if !typing { PillTabBar(tab: $tab) }
+        }
+        .onChange(of: tab) { visited.insert($0) }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            typing = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            typing = false
         }
         .id(pureBlack)
         .environmentObject(downloads)
@@ -76,6 +83,17 @@ struct RootView: View {
             Button("I understand") { accepted = true }
         } message: {
             Text("TorPlayer searches public torrent indexes. It does not host or index content. Downloading copyrighted material may be illegal where you live; you are responsible for what you download and share.")
+        }
+    }
+
+    @ViewBuilder
+    private func page<Content: View>(_ which: AppTab, @ViewBuilder content: () -> Content) -> some View {
+        if visited.contains(which) || tab == which {
+            content()
+                .opacity(tab == which ? 1 : 0)
+                .allowsHitTesting(tab == which)
+                .accessibilityHidden(tab != which)
+                .zIndex(tab == which ? 1 : 0)
         }
     }
 }

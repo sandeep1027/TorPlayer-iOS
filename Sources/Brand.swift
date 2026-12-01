@@ -16,9 +16,16 @@ enum Brand {
 
     /// Pure black leaves OLED screens unlit, if chosen in Settings.
     static var background: Color {
-        pair(UserDefaults.standard.bool(forKey: SettingKey.pureBlack) ? 0x000000 : 0x1A102E, 0xF5F2FE)
+        pair(UserDefaults.standard.bool(forKey: SettingKey.pureBlack) ? 0x000000 : 0x120B22, 0xF4F1FD)
     }
-    static let card = pair(0x2B1D4A, 0xFFFFFF)
+    static let card = pair(0x241840, 0xFFFFFF)
+    /// Chips and round buttons on a card, and the text on them.
+    static let chip = pair(0x36275F, 0xE9E2FB)
+    static let chipText = pair(0xDDD3FA, 0x3C2A75)
+    /// Text on violet.
+    static let onViolet = pair(0x1A102E, 0xFFFFFF)
+    /// The card that stands out.
+    static let highlight = pair(0x45308A, 0xE2D7FF)
     // Darker on a light background, so that text stays readable.
     static let violet = pair(0xA78BFA, 0x6D45D9)
     static let teal = pair(0x5FD0C5, 0x0F766E)

@@ -2,6 +2,7 @@ import SwiftUI
 import TorPlayerCore
 
 struct SettingsView: View {
+    let shown: Bool
     @EnvironmentObject private var downloads: Downloads
     @EnvironmentObject private var saved: Saved
     @AppStorage(SettingKey.wifiOnly) private var wifiOnly = false
@@ -102,6 +103,9 @@ struct SettingsView: View {
             .background(Brand.background.ignoresSafeArea())
             .navigationTitle("Settings")
             .onAppear { used = downloads.usedSpace() }
+            .onChange(of: shown) { visible in
+                if visible { used = downloads.usedSpace() }
+            }
             .onChange(of: wifiOnly) { _ in downloads.applySettings() }
             .onChange(of: atOnce) { _ in downloads.applySettings() }
             .onChange(of: keepSharing) { _ in downloads.applySettings() }

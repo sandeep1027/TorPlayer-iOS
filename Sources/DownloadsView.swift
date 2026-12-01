@@ -2,9 +2,22 @@ import SwiftUI
 import TorPlayerCore
 import UIKit
 
+private enum Showing: CaseIterable {
+    case all, active, finished
+
+    var label: String {
+        switch self {
+        case .all: return "All"
+        case .active: return "Active"
+        case .finished: return "Finished"
+        }
+    }
+}
+
 struct DownloadsView: View {
     @EnvironmentObject private var downloads: Downloads
     @EnvironmentObject private var saved: Saved
+    @State private var showing = Showing.all
     @State private var adding = false
     @State private var link = ""
     @State private var removing: DownloadItem?
@@ -27,15 +40,32 @@ struct DownloadsView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Nothing downloading yet. Choose Download on a search result, or add a magnet link.")
                             .foregroundStyle(.secondary)
-                        Button("Add the free test film") {
+                        Button {
                             downloads.notice = downloads.add(sample, name: "Big Buck Bunny")
+                        } label: {
+                            Chip(text: "Add the free test film", icon: "film", filled: true)
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                    .cardRow()
+                } else {
+                    HStack(spacing: 8) {
+                        ForEach(Showing.allCases, id: \.self) { choice in
+                            Button { showing = choice } label: {
+                                Chip(
+                                    text: LocalizedStringKey(choice.label),
+                                    filled: showing == choice
+                                )
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityAddTraits(showing == choice ? [.isSelected] : [])
                         }
                     }
-                    .listRowBackground(Brand.card)
+                    .plainRow()
                 }
-                ForEach(downloads.items.filter { !downloads.leaving.contains($0.id) }) { item in
+                ForEach(shown) { item in
                     row(item)
-                        .listRowBackground(Brand.card)
+                        .cardRow()
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             Button("Delete files", role: .destructive) {
                                 downloads.removeSoon(item, deleteFiles: true, saved: saved)
@@ -75,7 +105,10 @@ struct DownloadsView: View {
                             }
                         }
                 }
-                .onMove { if downloads.leaving.isEmpty { downloads.move(from: $0, to: $1) } }
+                // The queue can only be reordered when all of it is on screen.
+                .onMove { from, to in
+                    if downloads.leaving.isEmpty && showing == .all { downloads.move(from: from, to: to) }
+                }
                 DirectSection()
                 Section {
                     Text("Keep TorPlayer open while downloading: iOS pauses apps in the background. Others in a swarm can see your IP address.")
@@ -85,10 +118,9 @@ struct DownloadsView: View {
                         Text(downloads.notice).font(.footnote)
                     }
                 }
-                .listRowBackground(Color.clear)
+                .plainRow()
             }
-            .scrollContentBackground(.hidden)
-            .background(Brand.background.ignoresSafeArea())
+            .cardList()
             .navigationTitle("Downloads")
             .safeAreaInset(edge: .bottom) {
                 if !downloads.leaving.isEmpty {
@@ -176,6 +208,13 @@ struct DownloadsView: View {
         }
     }
 
+    private var shown: [DownloadItem] {
+        downloads.items.filter { item in
+            !downloads.leaving.contains(item.id)
+                && (showing == .all || item.finished == (showing == .finished))
+        }
+    }
+
     private func setPaused(_ paused: Bool) {
         for item in downloads.items where selection.contains(item.id) {
             downloads.setPaused(item, paused)
@@ -209,82 +248,71 @@ struct DownloadsView: View {
         }
     }
 
-    @ViewBuilder
     private func row(_ item: DownloadItem) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top) {
-                Text(item.name)
-                    .font(.headline)
-                    .lineLimit(2)
-                Spacer()
-                Button {
-                    choosing = Watching(id: item.id)
-                } label: {
-                    Image(systemName: "checklist")
-                        .accessibilityLabel("Choose files")
+        let now = downloads.status[item.id]
+        let videos = downloads.videos(of: item)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                ProgressRing(value: now?.progress ?? 0, done: item.finished)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(item.name)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(2)
+                    if item.finished {
+                        Text("\(NSLocalizedString("Finished", comment: "")) · \(formatBytes(item.total))")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("\(now?.state ?? "Starting") · \(formatBytes(now?.rate))/s · \(now?.peers ?? 0) peers")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                    }
                 }
-                .buttonStyle(.borderless)
-            }
-            if item.finished {
-                Text("Finished · \(formatBytes(item.total))")
-                    .font(.footnote)
-                    .foregroundStyle(Brand.teal)
-                let videos = downloads.videos(of: item)
-                HStack(spacing: 16) {
+                Spacer(minLength: 0)
+                if item.finished {
                     if !videos.isEmpty {
-                        Button {
+                        RoundButton(icon: "play.fill", label: "Play", filled: true) {
                             watching = Watching(id: item.id)
-                        } label: {
-                            Label("Play", systemImage: "play.fill")
                         }
                     }
-                    // Other apps can take the file from here.
-                    if videos.count == 1, let url = downloads.location(of: videos[0]) {
-                        ShareLink(item: url) {
-                            Label("Share", systemImage: "square.and.arrow.up")
-                        }
-                    }
-                }
-                .buttonStyle(.bordered)
-            } else {
-                let now = downloads.status[item.id]
-                ProgressView(value: now?.progress ?? 0)
-                    .tint(Brand.teal)
-                HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("\(now?.state ?? "Starting") · \(Int((now?.progress ?? 0) * 100))%")
-                        Text(
-                            "\(formatBytes(now?.downloaded)) of \(formatBytes(item.total)) · "
-                                + "\(formatBytes(now?.rate))/s · \(now?.peers ?? 0) peers"
-                        )
-                        .foregroundStyle(.secondary)
-                        if let error = now?.error, !error.isEmpty {
-                            Text(error).foregroundStyle(.red)
-                        }
-                    }
-                    .font(.footnote)
-                    Spacer()
-                    if !downloads.videos(of: item).isEmpty {
-                        Button {
-                            watching = Watching(id: item.id)
-                        } label: {
-                            Image(systemName: "play.tv")
-                                .accessibilityLabel("Watch while downloading")
-                        }
-                        .buttonStyle(.bordered)
-                        .tint(Brand.teal)
-                    }
-                    Button {
+                } else {
+                    RoundButton(
+                        icon: item.paused ? "play.fill" : "pause.fill",
+                        label: item.paused ? "Resume" : "Pause"
+                    ) {
                         downloads.setPaused(item, !item.paused)
-                    } label: {
-                        Image(systemName: item.paused ? "play.fill" : "pause.fill")
-                            .accessibilityLabel(item.paused ? "Resume" : "Pause")
                     }
-                    .buttonStyle(.bordered)
                 }
             }
+            if let error = now?.error, !error.isEmpty, !item.finished {
+                Text(error).font(.caption).foregroundStyle(.red)
+            }
+            HStack(spacing: 8) {
+                if !item.finished && !videos.isEmpty {
+                    Button { watching = Watching(id: item.id) } label: {
+                        Chip(text: "Watch now", icon: "play.tv", filled: true)
+                    }
+                }
+                Button { choosing = Watching(id: item.id) } label: {
+                    Chip(text: "Files", icon: "checklist")
+                }
+                // Other apps can take the file from here.
+                if item.finished, videos.count == 1, let url = downloads.location(of: videos[0]) {
+                    ShareLink(item: url) {
+                        Chip(text: "Share", icon: "square.and.arrow.up")
+                    }
+                }
+                Spacer(minLength: 0)
+                if !item.finished && item.total > 0 {
+                    Text("\(formatBytes(now?.downloaded)) / \(formatBytes(item.total))")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            .buttonStyle(.borderless)
         }
-        .padding(.vertical, 4)
     }
 }
 

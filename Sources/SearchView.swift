@@ -8,6 +8,8 @@ struct SearchView: View {
     @EnvironmentObject private var saved: Saved
     @State private var chosen: TorrentResult?
     @State private var browsing: BrowseSite?
+    @State private var watching: Watching?
+    @FocusState private var typing: Bool
 
     @Environment(\.horizontalSizeClass) private var width
 
@@ -38,94 +40,34 @@ struct SearchView: View {
     private var results: some View {
         NavigationStack {
             List {
-                Section {
-                    Picker("Category", selection: $model.category) {
-                        ForEach(SearchCategory.allCases, id: \.self) { category in
-                            Text(category.group?.rawValue ?? "All").tag(category)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    HStack(spacing: 8) {
-                        if model.loading { ProgressView() }
-                        Text(!model.loading && model.results.isEmpty ? "No matches. " + status : status)
-                    }
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    if !model.submitted.isEmpty {
-                        Button {
-                            saved.toggleSearch(model.submitted)
-                        } label: {
-                            Label(
-                                saved.isSavedSearch(model.submitted) ? "Search saved" : "Save this search",
-                                systemImage: saved.isSavedSearch(model.submitted) ? "bookmark.fill" : "bookmark"
-                            )
-                            .font(.footnote)
-                            .foregroundStyle(Brand.violet)
-                        }
-                    }
-                }
-                .listRowBackground(Color.clear)
+                header.plainRow()
 
                 if let best = model.suggestion {
-                    Section {
-                        Button { chosen = best } label: { ResultRow(result: best) }
-                    } header: {
-                        SectionHeading(title: "Best match")
-                    }
-                    .listRowBackground(Brand.violet.opacity(0.25))
+                    bestCard(best)
                 }
 
-                Section {
-                    ForEach(model.results) { result in
-                        Button { chosen = result } label: { ResultRow(result: result) }
-                    }
+                ForEach(model.results) { result in
+                    Button { chosen = result } label: { ResultRow(result: result) }
+                        .buttonStyle(.plain)
+                        .cardRow()
                 }
-                .listRowBackground(Brand.card)
 
-                Section {
-                    ForEach(BrowseSite.allCases) { site in
-                        Button { browsing = site } label: {
-                            Label("Search \(site.label) in the browser", systemImage: "globe")
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(Rectangle())
-                        }
+                SectionHeading(title: "More sites").plainRow()
+                ForEach(BrowseSite.allCases) { site in
+                    Button { browsing = site } label: {
+                        Label("Search \(site.label) in the browser", systemImage: "globe")
+                            .font(.subheadline.weight(.medium))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
                     }
-                } header: {
-                    SectionHeading(title: "More sites")
-                }
-                .listRowBackground(Brand.card)
-            }
-            .buttonStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .background(Brand.background.ignoresSafeArea())
-            .navigationTitle("Search")
-            .searchable(text: $model.query, prompt: "Films, shows, games")
-            .autocorrectionDisabled()
-            .textInputAutocapitalization(.never)
-            .searchSuggestions {
-                if model.query.isEmpty {
-                    ForEach(saved.history.prefix(8), id: \.self) { query in
-                        Label(query, systemImage: "clock").searchCompletion(query)
-                    }
+                    .buttonStyle(.plain)
+                    .cardRow()
                 }
             }
-            .onSubmit(of: .search) {
-                saved.remember(model.query)
-                model.search()
-            }
+            .cardList()
+            .scrollDismissesKeyboard(.immediately)
+            .toolbar(.hidden, for: .navigationBar)
             .refreshable { await model.refresh() }
-            .toolbar {
-                Menu {
-                    Toggle("Alive only", isOn: $model.hideDead)
-                    Picker("Sort by", selection: $model.sort) {
-                        ForEach(sortCycle, id: \.self) { sort in
-                            Text(sortName(sort)).tag(sort)
-                        }
-                    }
-                } label: {
-                    Label("Filters", systemImage: "slider.horizontal.3")
-                }
-            }
             .sheet(item: Binding(get: { wide ? nil : chosen }, set: { chosen = $0 })) {
                 ResultDetail(result: $0)
                     .environmentObject(downloads)
@@ -136,8 +78,160 @@ struct SearchView: View {
                     .environmentObject(downloads)
                     .environmentObject(saved)
             }
+            .fullScreenCover(item: $watching) { target in
+                WatchView(id: target.id)
+                    .environmentObject(downloads)
+                    .environmentObject(saved)
+            }
             .onAppear { model.startOnce() }
         }
+    }
+
+    /// The title, the search field, categories and what was found.
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Search").font(.largeTitle.bold())
+                Spacer()
+                filterMenu
+            }
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Films, shows, games", text: $model.query)
+                    .focused($typing)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .submitLabel(.search)
+                    .onSubmit { run() }
+                if !model.query.isEmpty {
+                    Button {
+                        model.query = ""
+                        typing = true
+                    } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Clear")
+                }
+            }
+            .padding(.horizontal, 16)
+            .frame(minHeight: 46)
+            .background(Brand.card, in: Capsule())
+            if typing && model.query.isEmpty && !saved.history.isEmpty {
+                Flow {
+                    ForEach(saved.history.prefix(8), id: \.self) { query in
+                        Button {
+                            model.query = query
+                            run()
+                        } label: {
+                            Chip(verbatim: query, icon: "clock")
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                }
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(SearchCategory.allCases, id: \.self) { category in
+                        Button { model.category = category } label: {
+                            Chip(
+                                text: LocalizedStringKey(category.group?.rawValue ?? "All"),
+                                filled: model.category == category
+                            )
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityAddTraits(model.category == category ? [.isSelected] : [])
+                    }
+                }
+            }
+            HStack(spacing: 8) {
+                if model.loading { ProgressView() }
+                Text(!model.loading && model.results.isEmpty ? "No matches. " + status : status)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if !model.submitted.isEmpty {
+                    Button {
+                        saved.toggleSearch(model.submitted)
+                    } label: {
+                        Chip(
+                            text: saved.isSavedSearch(model.submitted) ? "Search saved" : "Save this search",
+                            icon: saved.isSavedSearch(model.submitted) ? "bookmark.fill" : "bookmark"
+                        )
+                    }
+                    .buttonStyle(.borderless)
+                }
+            }
+        }
+    }
+
+    private var filterMenu: some View {
+        Menu {
+            Toggle("Alive only", isOn: $model.hideDead)
+            Picker("Sort by", selection: $model.sort) {
+                ForEach(sortCycle, id: \.self) { sort in
+                    Text(sortName(sort)).tag(sort)
+                }
+            }
+        } label: {
+            Image(systemName: "slider.horizontal.3")
+                .font(.body.weight(.semibold))
+                .frame(width: 42, height: 42)
+                .background(Brand.card, in: Circle())
+        }
+        .accessibilityLabel("Filters")
+    }
+
+    private func bestCard(_ best: TorrentResult) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button { chosen = best } label: {
+                HStack(spacing: 12) {
+                    Poster(title: best.name, width: 52)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Best match")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Brand.chipText)
+                        Text(cleanText(best.name))
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(2)
+                    }
+                    Spacer()
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            HStack(spacing: 8) {
+                if best.isWatchable {
+                    Button {
+                        _ = downloads.add(best.magnet, name: best.name)
+                        if downloads.contains(best.infoHash) { watching = Watching(id: best.infoHash) }
+                    } label: {
+                        Chip(text: "Watch now", icon: "play.fill", filled: true)
+                    }
+                }
+                Button {
+                    _ = downloads.add(best.magnet, name: best.name)
+                } label: {
+                    Chip(
+                        text: downloads.contains(best.infoHash) ? "In Downloads" : "Download",
+                        icon: "arrow.down.circle"
+                    )
+                }
+                .disabled(downloads.contains(best.infoHash))
+                Spacer()
+                Text(formatBytes(best.sizeBytes))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.borderless)
+        }
+        .cardRow(Brand.highlight)
+    }
+
+    private func run() {
+        typing = false
+        saved.remember(model.query)
+        model.search()
     }
 
     private var status: String {
@@ -186,16 +280,27 @@ struct ResultRow: View {
     let result: TorrentResult
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(sourceName(result.source))
-                .font(.caption.bold())
-                .foregroundStyle(Brand.teal)
+        let release = parseReleaseName(result.name)
+        VStack(alignment: .leading, spacing: 8) {
             Text(cleanText(result.name))
-                .font(.headline)
+                .font(.subheadline.weight(.semibold))
                 .lineLimit(2)
-            Text(details(result))
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                Chip(verbatim: sourceName(result.source))
+                if let resolution = release.resolution { Chip(verbatim: resolution) }
+                if result.sizeBytes > 0 {
+                    Text(formatBytes(result.sizeBytes))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                Label(formatCount(result.seeders), systemImage: "arrow.up")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Brand.teal)
+                    .lineLimit(1)
+                    .accessibilityLabel("\(formatCount(result.seeders)) seeders")
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())

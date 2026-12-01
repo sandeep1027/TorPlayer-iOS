@@ -115,7 +115,7 @@ struct Poster: View {
             }
         }
         .frame(width: width, height: width * 1.4)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .clipShape(RoundedRectangle(cornerRadius: width / 5, style: .continuous))
         .accessibilityHidden(true)
         .task(id: title) { await metadata.lookup(title) }
     }
@@ -123,9 +123,20 @@ struct Poster: View {
     private var letter: some View {
         Text(parseReleaseName(title).title.prefix(1).uppercased())
             .font(.title2.bold())
-            .foregroundStyle(Brand.teal)
+            .foregroundStyle(.white)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Brand.background)
+            .background(tint)
+    }
+
+    /// The same colour for the same title every time.
+    private var tint: Color {
+        let colours: [Color] = [
+            Color(red: 0.23, green: 0.36, blue: 0.55), Color(red: 0.55, green: 0.29, blue: 0.43),
+            Color(red: 0.18, green: 0.44, blue: 0.40), Color(red: 0.54, green: 0.38, blue: 0.20),
+            Color(red: 0.36, green: 0.27, blue: 0.62),
+        ]
+        let sum = parseReleaseName(title).title.unicodeScalars.reduce(0) { $0 &+ Int($1.value) }
+        return colours[sum % colours.count]
     }
 }
 

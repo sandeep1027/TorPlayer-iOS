@@ -21,7 +21,7 @@ It has these parts:
 
 MP4 and MOV open in Apple's player, MKV and other formats in VLC's. Downloads run while the app is open, or while a video keeps playing in the background.
 
-Also: dark, light and system themes, details beside search results on iPad, a player that turns sideways, picture sizes, swipes for brightness and volume, undo after removing, other players, an export folder and an update check.
+The look uses soft cards with a floating tab bar. Also: dark, light and system themes, details beside search results on iPad, a player that turns sideways, picture sizes, swipes for brightness and volume, undo after removing, other players, an export folder and an update check.
 
 Not on iPhone: an Apple TV version, and picture in picture for videos in VLC's player (MobileVLCKit 3.7.5 does not offer it; its 4.0 alpha does).
 

@@ -25,82 +25,103 @@ struct HomeView: View {
                 }
             }
         }
-        return Array(found.sorted { $0.progress.updated > $1.progress.updated }.prefix(10))
+        return Array(found.sorted { $0.progress.updated > $1.progress.updated }.prefix(5))
+    }
+
+    private var greeting: LocalizedStringKey {
+        switch Calendar.current.component(.hour, from: Date()) {
+        case 5..<12: return "Good morning"
+        case 12..<18: return "Good afternoon"
+        default: return "Good evening"
+        }
     }
 
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    HStack(spacing: 12) {
-                        LogoMark()
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(greeting)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
                         (Text("Tor") + Text("Player").foregroundColor(Brand.violet))
-                            .font(.title.bold())
+                            .font(.largeTitle.bold())
                     }
+                    Spacer()
+                    LogoMark(size: 48)
                 }
-                .listRowBackground(Color.clear)
+                .plainRow()
 
-                let resume = resumable
-                if !resume.isEmpty {
-                    Section {
-                        ForEach(resume) { entry in
-                            Button {
-                                watching = Watching(id: entry.item.id, video: entry.video.index)
-                            } label: {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text(entry.video.name).lineLimit(2)
-                                    ProgressView(value: entry.progress.fraction).tint(Brand.teal)
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(Rectangle())
+                ForEach(resumable) { entry in
+                    Button {
+                        watching = Watching(id: entry.item.id, video: entry.video.index)
+                    } label: {
+                        HStack(spacing: 14) {
+                            Poster(title: entry.item.name, width: 60)
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("Continue watching")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Text(entry.video.name)
+                                    .font(.subheadline.weight(.semibold))
+                                    .lineLimit(2)
+                                ProgressView(value: entry.progress.fraction).tint(Brand.teal)
                             }
+                            Image(systemName: "play.fill")
+                                .font(.footnote.bold())
+                                .foregroundStyle(Brand.onViolet)
+                                .frame(width: 38, height: 38)
+                                .background(Brand.violet, in: Circle())
                         }
-                    } header: {
-                        SectionHeading(title: "Continue watching")
+                        .contentShape(Rectangle())
                     }
-                    .listRowBackground(Brand.card)
+                    .buttonStyle(.plain)
+                    .cardRow()
                 }
 
                 if !saved.searches.isEmpty {
-                    Section {
+                    SectionHeading(title: "Saved searches").plainRow()
+                    Flow {
                         ForEach(saved.searches, id: \.self) { query in
                             Button { runSearch(query) } label: {
-                                Label(query, systemImage: "magnifyingglass")
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .contentShape(Rectangle())
+                                Chip(verbatim: query, icon: "magnifyingglass")
                             }
-                            .swipeActions {
-                                Button("Remove", role: .destructive) { saved.toggleSearch(query) }
+                            .buttonStyle(.borderless)
+                            .contextMenu {
+                                Button(role: .destructive) { saved.toggleSearch(query) } label: {
+                                    Label("Remove", systemImage: "trash")
+                                }
                             }
                         }
-                    } header: {
-                        SectionHeading(title: "Saved searches")
                     }
-                    .listRowBackground(Brand.card)
+                    .plainRow()
                 }
 
-                Section {
-                    NavigationLink {
-                        FollowingView()
-                    } label: {
-                        Label("Following and calendar", systemImage: "bell")
-                    }
+                NavigationLink {
+                    FollowingView()
+                } label: {
+                    Label("Following and calendar", systemImage: "bell")
+                        .font(.subheadline.weight(.medium))
                 }
-                .listRowBackground(Brand.card)
+                .cardRow()
 
                 shelf("Favourites", downloads.recent.filter { saved.isFavourite($0.id) })
                 shelf("Recently added", Array(downloads.recent.prefix(5)))
 
                 if downloads.items.isEmpty && saved.searches.isEmpty {
-                    Text("Search for something to watch. Saved searches and your downloads appear here.")
-                        .foregroundStyle(.secondary)
-                        .listRowBackground(Brand.card)
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Search for something to watch. Saved searches and your downloads appear here.")
+                            .foregroundStyle(.secondary)
+                        Button { runSearch("") } label: {
+                            Chip(text: "Search", icon: "magnifyingglass", filled: true)
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                    .cardRow()
                 }
             }
-            .buttonStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .background(Brand.background.ignoresSafeArea())
-            .navigationBarTitleDisplayMode(.inline)
+            .cardList()
+            .toolbar(.hidden, for: .navigationBar)
             .fullScreenCover(item: $watching) { target in
                 WatchView(id: target.id, start: target.video)
                     .environmentObject(downloads)
@@ -112,26 +133,29 @@ struct HomeView: View {
     @ViewBuilder
     private func shelf(_ title: LocalizedStringKey, _ items: [DownloadItem]) -> some View {
         if !items.isEmpty {
-            Section {
-                ForEach(items) { item in
-                    Button { watching = Watching(id: item.id) } label: {
-                        HStack(spacing: 12) {
-                            Poster(title: item.name)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(item.name).lineLimit(2)
-                                Text(item.finished ? formatBytes(item.total) : "Downloading")
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
+            SectionHeading(title: title).plainRow()
+            ForEach(items) { item in
+                Button { watching = Watching(id: item.id) } label: {
+                    HStack(spacing: 12) {
+                        Poster(title: item.name)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(item.name)
+                                .font(.subheadline.weight(.medium))
+                                .lineLimit(2)
+                            Text(item.finished ? formatBytes(item.total) : NSLocalizedString("Downloading", comment: ""))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         }
-                        .contentShape(Rectangle())
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption.bold())
+                            .foregroundStyle(.secondary)
                     }
+                    .contentShape(Rectangle())
                 }
-            } header: {
-                SectionHeading(title: title)
+                .buttonStyle(.plain)
+                .cardRow()
             }
-            .listRowBackground(Brand.card)
         }
     }
 }

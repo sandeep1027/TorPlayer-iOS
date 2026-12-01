@@ -42,7 +42,7 @@ struct LibraryView: View {
                             ? "Finished videos appear here." : "Nothing matches."
                     )
                     .foregroundStyle(.secondary)
-                    .listRowBackground(Brand.card)
+                    .cardRow()
                 }
                 if grid && !found.isEmpty {
                     LazyVGrid(
@@ -51,12 +51,12 @@ struct LibraryView: View {
                     ) {
                         ForEach(found) { tile($0) }
                     }
-                    .listRowBackground(Color.clear)
+                    .plainRow()
                 }
                 ForEach(grid ? [] : shelves(found) { $0.name }) { shelf in
                     if shelf.series && shelf.items.count > 1 {
                         DisclosureGroup {
-                            ForEach(shelf.items) { row($0) }
+                            ForEach(shelf.items) { row($0).padding(.top, 10) }
                         } label: {
                             HStack(spacing: 12) {
                                 Poster(title: shelf.title)
@@ -68,14 +68,13 @@ struct LibraryView: View {
                                 }
                             }
                         }
-                        .listRowBackground(Brand.card)
+                        .cardRow()
                     } else {
-                        ForEach(shelf.items) { row($0) }
+                        ForEach(shelf.items) { row($0).cardRow() }
                     }
                 }
             }
-            .scrollContentBackground(.hidden)
-            .background(Brand.background.ignoresSafeArea())
+            .cardList()
             .navigationTitle("Library")
             .searchable(text: $query, prompt: "Search the library")
             .toolbar {
@@ -184,7 +183,6 @@ struct LibraryView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .listRowBackground(Brand.card)
         .contextMenu {
             Button {
                 saved.toggleFavourite(item.id)
