@@ -15,6 +15,7 @@ private enum Showing: CaseIterable {
 }
 
 struct DownloadsView: View {
+    let goSearch: () -> Void
     @EnvironmentObject private var downloads: Downloads
     @EnvironmentObject private var saved: Saved
     @State private var showing = Showing.all
@@ -37,19 +38,23 @@ struct DownloadsView: View {
         NavigationStack {
             List(selection: $selection) {
                 if downloads.items.isEmpty {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Nothing downloading yet. Choose Download on a search result, or add a magnet link.")
-                            .foregroundStyle(.secondary)
+                    EmptyState(
+                        title: "No downloads yet",
+                        message: "Search for a film or show, or paste a magnet link to start."
+                    ) {
+                        Button { goSearch() } label: {
+                            Chip(text: "Search", icon: "magnifyingglass", filled: true, large: true)
+                        }
                         Button {
                             downloads.notice = downloads.add(sample, name: "Big Buck Bunny")
                         } label: {
-                            Chip(text: "Add the free test film", icon: "film", filled: true)
+                            Chip(text: "Try the free test film", icon: "film", large: true)
                         }
-                        .buttonStyle(.borderless)
                     }
-                    .cardRow()
+                    .buttonStyle(.plain)
+                    .plainRow()
                 } else {
-                    HStack(spacing: 8) {
+                    HStack(spacing: Space.s) {
                         ForEach(Showing.allCases, id: \.self) { choice in
                             Button { showing = choice } label: {
                                 Chip(
@@ -112,10 +117,10 @@ struct DownloadsView: View {
                 DirectSection()
                 Section {
                     Text("Keep TorPlayer open while downloading: iOS pauses apps in the background. Others in a swarm can see your IP address.")
-                    .font(.footnote)
+                    .font(.meta)
                     .foregroundStyle(.secondary)
                     if !downloads.notice.isEmpty {
-                        Text(downloads.notice).font(.footnote)
+                        Text(downloads.notice).font(.meta)
                     }
                 }
                 .plainRow()
@@ -128,7 +133,7 @@ struct DownloadsView: View {
                         Text("Download removed")
                         Spacer()
                         Button("Undo") { downloads.undoRemoval() }
-                            .font(.headline)
+                            .font(.cardTitle)
                     }
                     .padding(14)
                     .background(Brand.card, in: RoundedRectangle(cornerRadius: 14))
@@ -256,15 +261,16 @@ struct DownloadsView: View {
                 ProgressRing(value: now?.progress ?? 0, done: item.finished)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.name)
-                        .font(.subheadline.weight(.semibold))
+                        .font(.cardTitle)
                         .lineLimit(2)
                     if item.finished {
                         Text("\(NSLocalizedString("Finished", comment: "")) · \(formatBytes(item.total))")
-                            .font(.caption)
+                            .font(.meta)
                             .foregroundStyle(.secondary)
                     } else {
                         Text("\(now?.state ?? "Starting") · \(formatBytes(now?.rate))/s · \(now?.peers ?? 0) peers")
-                            .font(.caption)
+                            .font(.meta)
+                            .monospacedDigit()
                             .foregroundStyle(.secondary)
                             .lineLimit(2)
                     }
@@ -286,7 +292,7 @@ struct DownloadsView: View {
                 }
             }
             if let error = now?.error, !error.isEmpty, !item.finished {
-                Text(error).font(.caption).foregroundStyle(.red)
+                Text(error).font(.meta).foregroundStyle(.red)
             }
             HStack(spacing: 8) {
                 if !item.finished && !videos.isEmpty {
@@ -306,7 +312,7 @@ struct DownloadsView: View {
                 Spacer(minLength: 0)
                 if !item.finished && item.total > 0 {
                     Text("\(formatBytes(now?.downloaded)) / \(formatBytes(item.total))")
-                        .font(.caption.monospacedDigit())
+                        .font(.meta.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }

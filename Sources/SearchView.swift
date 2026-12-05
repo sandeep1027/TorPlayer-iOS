@@ -42,6 +42,30 @@ struct SearchView: View {
             List {
                 header.plainRow()
 
+                if model.results.isEmpty {
+                    if model.loading {
+                        ForEach(0..<4, id: \.self) { _ in SkeletonCard().plainRow() }
+                    } else {
+                        EmptyState(
+                            title: "No matches",
+                            message: "Try fewer words, or switch to All. Some sources may be offline."
+                        ) {
+                            if model.category != .all {
+                                Button { model.category = .all } label: {
+                                    Chip(text: "Show all", large: true)
+                                }
+                            }
+                            Button {
+                                Task { await model.refresh() }
+                            } label: {
+                                Chip(text: "Search again", icon: "arrow.clockwise", filled: true, large: true)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .plainRow()
+                    }
+                }
+
                 if let best = model.suggestion {
                     bestCard(best)
                 }
@@ -56,7 +80,7 @@ struct SearchView: View {
                 ForEach(BrowseSite.allCases) { site in
                     Button { browsing = site } label: {
                         Label("Search \(site.label) in the browser", systemImage: "globe")
-                            .font(.subheadline.weight(.medium))
+                            .font(.cardTitle)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(Rectangle())
                     }
@@ -89,9 +113,9 @@ struct SearchView: View {
 
     /// The title, the search field, categories and what was found.
     private var header: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Space.m) {
             HStack {
-                Text("Search").font(.largeTitle.bold())
+                Text("Search").font(.screenTitle)
                 Spacer()
                 filterMenu
             }
@@ -115,9 +139,9 @@ struct SearchView: View {
                 }
             }
             .padding(.horizontal, 16)
-            .frame(minHeight: 46)
+            .frame(minHeight: 48)
             .background(Brand.card, in: Capsule())
-            if typing && model.query.isEmpty && !saved.history.isEmpty {
+            if model.query.isEmpty && !saved.history.isEmpty {
                 Flow {
                     ForEach(saved.history.prefix(8), id: \.self) { query in
                         Button {
@@ -146,8 +170,8 @@ struct SearchView: View {
             }
             HStack(spacing: 8) {
                 if model.loading { ProgressView() }
-                Text(!model.loading && model.results.isEmpty ? "No matches. " + status : status)
-                    .font(.footnote)
+                Text(status)
+                    .font(.meta)
                     .foregroundStyle(.secondary)
                 Spacer()
                 if !model.submitted.isEmpty {
@@ -175,24 +199,24 @@ struct SearchView: View {
             }
         } label: {
             Image(systemName: "slider.horizontal.3")
-                .font(.body.weight(.semibold))
-                .frame(width: 42, height: 42)
+                .font(.cardTitle)
+                .frame(width: 44, height: 44)
                 .background(Brand.card, in: Circle())
         }
         .accessibilityLabel("Filters")
     }
 
     private func bestCard(_ best: TorrentResult) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Space.m) {
             Button { chosen = best } label: {
                 HStack(spacing: 12) {
                     Poster(title: best.name, width: 52)
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Best match")
-                            .font(.caption.weight(.semibold))
+                            .font(.meta.weight(.semibold))
                             .foregroundStyle(Brand.chipText)
                         Text(cleanText(best.name))
-                            .font(.subheadline.weight(.semibold))
+                            .font(.cardTitle)
                             .lineLimit(2)
                     }
                     Spacer()
@@ -204,7 +228,10 @@ struct SearchView: View {
                 if best.isWatchable {
                     Button {
                         _ = downloads.add(best.magnet, name: best.name)
-                        if downloads.contains(best.infoHash) { watching = Watching(id: best.infoHash) }
+                        if downloads.contains(best.infoHash) {
+                            Haptics.success()
+                            watching = Watching(id: best.infoHash)
+                        }
                     } label: {
                         Chip(text: "Watch now", icon: "play.fill", filled: true)
                     }
@@ -220,7 +247,7 @@ struct SearchView: View {
                 .disabled(downloads.contains(best.infoHash))
                 Spacer()
                 Text(formatBytes(best.sizeBytes))
-                    .font(.caption)
+                    .font(.meta)
                     .foregroundStyle(.secondary)
             }
             .buttonStyle(.borderless)
@@ -235,9 +262,10 @@ struct SearchView: View {
     }
 
     private var status: String {
+        // What was found is named by what it is: the newest, or an answer.
         var text = model.loading && model.total > 0
             ? "Searching \(model.answered)/\(model.total) sources…"
-            : "Results: \(model.results.count)"
+            : model.submitted.isEmpty ? "Latest releases" : "\(model.results.count) results"
         if model.failures > 0 { text += " · Sources offline: \(model.failures)" }
         return text
     }
@@ -278,25 +306,34 @@ private func details(_ result: TorrentResult) -> String {
 
 struct ResultRow: View {
     let result: TorrentResult
+    @EnvironmentObject private var downloads: Downloads
 
     var body: some View {
         let release = parseReleaseName(result.name)
-        VStack(alignment: .leading, spacing: 8) {
-            Text(cleanText(result.name))
-                .font(.subheadline.weight(.semibold))
-                .lineLimit(2)
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: Space.s) {
+            HStack(alignment: .top, spacing: Space.s) {
+                Text(cleanText(result.name))
+                    .font(.cardTitle)
+                    .lineLimit(2)
+                Spacer(minLength: 0)
+                if downloads.contains(result.infoHash) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(Brand.teal)
+                        .accessibilityLabel("In Downloads")
+                }
+            }
+            HStack(spacing: Space.s) {
                 Chip(verbatim: sourceName(result.source))
                 if let resolution = release.resolution { Chip(verbatim: resolution) }
                 if result.sizeBytes > 0 {
                     Text(formatBytes(result.sizeBytes))
-                        .font(.caption)
+                        .font(.meta)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 4)
                 Label(formatCount(result.seeders), systemImage: "arrow.up")
-                    .font(.caption.weight(.semibold))
+                    .font(.meta.weight(.semibold))
                     .foregroundStyle(Brand.teal)
                     .lineLimit(1)
                     .accessibilityLabel("\(formatCount(result.seeders)) seeders")
@@ -318,109 +355,54 @@ struct ResultDetail: View {
     @State private var debrid = false
     @ObservedObject var metadata = Metadata.shared
 
+    private var isDownloaded: Bool { downloads.contains(result.infoHash) }
+
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: Space.l) {
                 Text(cleanText(result.name))
-                    .font(.title3.bold())
-                if result.isWatchable {
-                    HStack(alignment: .top, spacing: 12) {
-                        if metadata.info(result.name) != nil { Poster(title: result.name, width: 90) }
-                        if let info = metadata.info(result.name) {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text("\(info.title) \(info.year)").font(.headline)
-                                if info.rating > 0 {
-                                    Label(String(format: "%.1f / 10", info.rating), systemImage: "star.fill")
-                                        .font(.footnote)
-                                        .foregroundStyle(Brand.teal)
-                                }
-                                Text(info.overview).font(.footnote).lineLimit(8)
+                    .font(.heading)
+                Flow {
+                    Chip(verbatim: sourceName(result.source))
+                    if let resolution = parseReleaseName(result.name).resolution { Chip(verbatim: resolution) }
+                    if result.sizeBytes > 0 { Chip(verbatim: formatBytes(result.sizeBytes)) }
+                    Label("\(formatCount(result.seeders)) seeders", systemImage: "arrow.up")
+                        .font(.meta.weight(.semibold))
+                        .foregroundStyle(Brand.teal)
+                        .frame(minHeight: 32)
+                    Text("\(result.leechers) leechers")
+                        .font(.meta)
+                        .foregroundStyle(.secondary)
+                        .frame(minHeight: 32)
+                }
+                if result.isWatchable, let info = metadata.info(result.name) {
+                    HStack(alignment: .top, spacing: Space.l) {
+                        Poster(title: result.name, width: 88)
+                        VStack(alignment: .leading, spacing: Space.s) {
+                            Text("\(info.title) \(info.year)").font(.cardTitle)
+                            if info.rating > 0 {
+                                Label(String(format: "%.1f / 10", info.rating), systemImage: "star.fill")
+                                    .font(.meta)
+                                    .foregroundStyle(Brand.teal)
                             }
+                            Text(info.overview)
+                                .font(.bodyText)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(8)
                         }
                     }
-                    .task { await metadata.lookup(result.name) }
                 }
-                Text("\(sourceName(result.source)) · \(details(result)) · \(result.leechers) leechers")
-                    .foregroundStyle(.secondary)
                 Text(result.infoHash)
-                    .font(.footnote.monospaced())
-                    .textSelection(.enabled)
-
-                if result.isWatchable {
-                    Button {
-                        note = downloads.add(result.magnet, name: result.name)
-                        if downloads.contains(result.infoHash) { watching = Watching(id: result.infoHash) }
-                    } label: {
-                        Label("Watch now", systemImage: "play.fill")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Brand.violet)
-                }
-
-                Button {
-                    note = downloads.add(result.magnet, name: result.name)
-                } label: {
-                    Label(
-                        downloads.contains(result.infoHash) ? "In Downloads" : "Download",
-                        systemImage: "arrow.down.circle"
-                    )
-                    .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(Brand.violet)
-                .disabled(downloads.contains(result.infoHash))
-
-                if !DebridProvider.configured.isEmpty {
-                    Button { debrid = true } label: {
-                        Label("Get through debrid", systemImage: "cloud")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(Brand.teal)
-                }
-
-                if parseReleaseName(result.name).episode != nil {
-                    Button {
-                        note = Watchlist.shared.follow(result.name)
-                    } label: {
-                        Label("Follow series", systemImage: "bell")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(Brand.teal)
-                }
-
-                Button {
-                    UIPasteboard.general.string = result.magnet
-                    note = "Magnet link copied."
-                } label: {
-                    Label("Copy magnet link", systemImage: "doc.on.doc")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                .tint(Brand.violet)
-
-                Button {
-                    guard let url = URL(string: result.magnet) else { return }
-                    openURL(url) { accepted in
-                        if !accepted { note = "No app on this device opens magnet links." }
-                    }
-                } label: {
-                    Label("Open in another app", systemImage: "arrow.up.forward.app")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                .tint(Brand.teal)
-
-                Text(note.isEmpty ? "Keep TorPlayer open while it downloads." : note)
-                    .font(.footnote)
+                    .font(.meta.monospaced())
                     .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
             }
-            .padding(24)
+            .padding(Space.xl)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .task { if result.isWatchable { await metadata.lookup(result.name) } }
         .background(Brand.background.ignoresSafeArea())
+        .safeAreaInset(edge: .bottom) { actions }
         .presentationDetents([.medium, .large])
         .sheet(isPresented: $debrid) { DebridView(magnet: result.magnet, name: result.name) }
         .fullScreenCover(item: $watching) { target in
@@ -428,5 +410,80 @@ struct ResultDetail: View {
                 .environmentObject(downloads)
                 .environmentObject(saved)
         }
+    }
+
+    /// The main actions sit at the bottom, where a thumb reaches them.
+    private var actions: some View {
+        VStack(spacing: Space.s) {
+            if !note.isEmpty {
+                Text(note)
+                    .font(.meta)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            HStack(spacing: Space.m) {
+                if result.isWatchable {
+                    Button { add(watch: true) } label: {
+                        Chip(text: "Watch now", icon: "play.fill", filled: true, large: true, wide: true)
+                    }
+                }
+                Button { add(watch: false) } label: {
+                    Chip(
+                        text: isDownloaded ? "In Downloads" : "Download",
+                        icon: isDownloaded ? "checkmark" : "arrow.down.circle",
+                        large: true, wide: true
+                    )
+                }
+                .disabled(isDownloaded)
+                Menu {
+                    if !DebridProvider.configured.isEmpty {
+                        Button { debrid = true } label: { Label("Get through debrid", systemImage: "cloud") }
+                    }
+                    if parseReleaseName(result.name).episode != nil {
+                        Button {
+                            note = Watchlist.shared.follow(result.name)
+                        } label: {
+                            Label("Follow series", systemImage: "bell")
+                        }
+                    }
+                    Button {
+                        UIPasteboard.general.string = result.magnet
+                        note = "Magnet link copied."
+                    } label: {
+                        Label("Copy magnet link", systemImage: "doc.on.doc")
+                    }
+                    Button {
+                        guard let url = URL(string: result.magnet) else { return }
+                        openURL(url) { accepted in
+                            if !accepted { note = "No app on this device opens magnet links." }
+                        }
+                    } label: {
+                        Label("Open in another app", systemImage: "arrow.up.forward.app")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.cardTitle)
+                        .foregroundStyle(Brand.chipText)
+                        .frame(width: 44, height: 44)
+                        .background(Brand.chip, in: Circle())
+                }
+                .accessibilityLabel("More")
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, Space.xl)
+        .padding(.vertical, Space.m)
+        .background(
+            Brand.background
+                .overlay(alignment: .top) { Brand.violet.opacity(0.12).frame(height: 0.5) }
+                .ignoresSafeArea()
+        )
+    }
+
+    private func add(watch: Bool) {
+        note = downloads.add(result.magnet, name: result.name)
+        guard isDownloaded else { return }
+        Haptics.success()
+        if watch { watching = Watching(id: result.infoHash) }
     }
 }

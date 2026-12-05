@@ -42,10 +42,10 @@ struct HomeView: View {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(greeting)
-                            .font(.subheadline)
+                            .font(.bodyText)
                             .foregroundStyle(.secondary)
                         (Text("Tor") + Text("Player").foregroundColor(Brand.violet))
-                            .font(.largeTitle.bold())
+                            .font(.screenTitle)
                     }
                     Spacer()
                     LogoMark(size: 48)
@@ -56,21 +56,21 @@ struct HomeView: View {
                     Button {
                         watching = Watching(id: entry.item.id, video: entry.video.index)
                     } label: {
-                        HStack(spacing: 14) {
+                        HStack(spacing: Space.l) {
                             Poster(title: entry.item.name, width: 60)
-                            VStack(alignment: .leading, spacing: 6) {
+                            VStack(alignment: .leading, spacing: Space.s) {
                                 Text("Continue watching")
-                                    .font(.caption)
+                                    .font(.meta)
                                     .foregroundStyle(.secondary)
                                 Text(entry.video.name)
-                                    .font(.subheadline.weight(.semibold))
+                                    .font(.cardTitle)
                                     .lineLimit(2)
                                 ProgressView(value: entry.progress.fraction).tint(Brand.teal)
                             }
                             Image(systemName: "play.fill")
-                                .font(.footnote.bold())
+                                .font(.meta.weight(.semibold))
                                 .foregroundStyle(Brand.onViolet)
-                                .frame(width: 38, height: 38)
+                                .frame(width: 44, height: 44)
                                 .background(Brand.violet, in: Circle())
                         }
                         .contentShape(Rectangle())
@@ -101,7 +101,7 @@ struct HomeView: View {
                     FollowingView()
                 } label: {
                     Label("Following and calendar", systemImage: "bell")
-                        .font(.subheadline.weight(.medium))
+                        .font(.cardTitle)
                 }
                 .cardRow()
 
@@ -109,15 +109,16 @@ struct HomeView: View {
                 shelf("Recently added", Array(downloads.recent.prefix(5)))
 
                 if downloads.items.isEmpty && saved.searches.isEmpty {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Search for something to watch. Saved searches and your downloads appear here.")
-                            .foregroundStyle(.secondary)
-                        Button { runSearch("") } label: {
-                            Chip(text: "Search", icon: "magnifyingglass", filled: true)
+                    EmptyState(
+                        title: "Start with a search",
+                        message: "Saved searches, favourites and what you're watching appear here."
+                    ) {
+                        Button { runSearch(search.query) } label: {
+                            Chip(text: "Search", icon: "magnifyingglass", filled: true, large: true)
                         }
-                        .buttonStyle(.borderless)
+                        .buttonStyle(.plain)
                     }
-                    .cardRow()
+                    .plainRow()
                 }
             }
             .cardList()
@@ -140,15 +141,15 @@ struct HomeView: View {
                         Poster(title: item.name)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(item.name)
-                                .font(.subheadline.weight(.medium))
+                                .font(.cardTitle)
                                 .lineLimit(2)
                             Text(item.finished ? formatBytes(item.total) : NSLocalizedString("Downloading", comment: ""))
-                                .font(.caption)
+                                .font(.meta)
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
                         Image(systemName: "chevron.right")
-                            .font(.caption.bold())
+                            .font(.meta.weight(.semibold))
                             .foregroundStyle(.secondary)
                     }
                     .contentShape(Rectangle())

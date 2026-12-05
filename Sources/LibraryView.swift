@@ -9,6 +9,7 @@ private enum LibrarySort: String, CaseIterable {
 
 /// Finished downloads that hold a video, grouped by show.
 struct LibraryView: View {
+    let goSearch: () -> Void
     @EnvironmentObject private var downloads: Downloads
     @EnvironmentObject private var saved: Saved
     @State private var query = ""
@@ -37,12 +38,32 @@ struct LibraryView: View {
             List {
                 let found = entries
                 if found.isEmpty {
-                    Text(
-                        query.isEmpty && !favouritesOnly
-                            ? "Finished videos appear here." : "Nothing matches."
-                    )
-                    .foregroundStyle(.secondary)
-                    .cardRow()
+                    if query.isEmpty && !favouritesOnly {
+                        EmptyState(
+                            title: "Your library is empty",
+                            message: "Finished videos appear here, grouped by show."
+                        ) {
+                            Button { goSearch() } label: {
+                                Chip(text: "Find something to watch", icon: "magnifyingglass", filled: true, large: true)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .plainRow()
+                    } else {
+                        EmptyState(
+                            title: "Nothing matches",
+                            message: "Try different words or clear the filters."
+                        ) {
+                            Button {
+                                query = ""
+                                favouritesOnly = false
+                            } label: {
+                                Chip(text: "Clear filters", large: true)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .plainRow()
+                    }
                 }
                 if grid && !found.isEmpty {
                     LazyVGrid(
@@ -56,14 +77,14 @@ struct LibraryView: View {
                 ForEach(grid ? [] : shelves(found) { $0.name }) { shelf in
                     if shelf.series && shelf.items.count > 1 {
                         DisclosureGroup {
-                            ForEach(shelf.items) { row($0).padding(.top, 10) }
+                            ForEach(shelf.items) { row($0).padding(.top, Space.s) }
                         } label: {
                             HStack(spacing: 12) {
                                 Poster(title: shelf.title)
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(shelf.title)
                                     Text("\(shelf.items.count) downloads")
-                                        .font(.footnote)
+                                        .font(.meta)
                                         .foregroundStyle(.secondary)
                                 }
                             }
@@ -123,7 +144,7 @@ struct LibraryView: View {
             VStack(spacing: 6) {
                 Poster(title: item.name, width: width == .regular ? 130 : 100)
                 Text(item.name)
-                    .font(.caption)
+                    .font(.meta)
                     .lineLimit(2)
                     .multilineTextAlignment(.center)
                 if videos.count == 1, let progress = saved.progress(item.id, videos[0].index) {
@@ -171,7 +192,7 @@ struct LibraryView: View {
                             Text("· Watched").foregroundStyle(Brand.teal)
                         }
                     }
-                    .font(.footnote)
+                    .font(.meta)
                     .foregroundStyle(.secondary)
                     if videos.count == 1, let progress = saved.progress(item.id, videos[0].index),
                        !progress.watched {

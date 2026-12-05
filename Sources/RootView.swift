@@ -18,6 +18,7 @@ struct RootView: View {
     /// Screens made so far; they are kept, so that each stays where it was left.
     @State private var visited: Set<AppTab> = [.home]
     @State private var typing = false
+    @Environment(\.accessibilityReduceMotion) private var calm
     /// A magnet link handed over by another app, waiting to be confirmed.
     @State private var offered: String?
     @Environment(\.scenePhase) private var phase
@@ -33,8 +34,8 @@ struct RootView: View {
                     }
                 }
                 page(.search) { SearchView(model: search) }
-                page(.downloads) { DownloadsView() }
-                page(.library) { LibraryView() }
+                page(.downloads) { DownloadsView(goSearch: { tab = .search }) }
+                page(.library) { LibraryView(goSearch: { tab = .search }) }
                 page(.settings) { SettingsView(shown: tab == .settings) }
             }
             // The keyboard needs the room.
@@ -91,6 +92,7 @@ struct RootView: View {
         if visited.contains(which) || tab == which {
             content()
                 .opacity(tab == which ? 1 : 0)
+                .animation(calm ? nil : .easeOut(duration: 0.15), value: tab)
                 .allowsHitTesting(tab == which)
                 .accessibilityHidden(tab != which)
                 .zIndex(tab == which ? 1 : 0)

@@ -664,6 +664,7 @@ final class Downloads: ObservableObject {
                 }
                 status[item.id] = nil
                 Notifier.shared.tell(NSLocalizedString("Download finished", comment: ""), name)
+                Haptics.success()
                 if settings.bool(forKey: SettingKey.autoExport), let done = self.item(item.id) {
                     export(done)
                 }

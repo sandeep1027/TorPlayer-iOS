@@ -19,6 +19,11 @@ enum Brand {
         pair(UserDefaults.standard.bool(forKey: SettingKey.pureBlack) ? 0x000000 : 0x120B22, 0xF4F1FD)
     }
     static let card = pair(0x241840, 0xFFFFFF)
+    /// Shadows take the hue of what they fall on, never plain grey.
+    static let shadow = Color(uiColor: UIColor {
+        $0.userInterfaceStyle == .dark
+            ? colour(0x05020E).withAlphaComponent(0.55) : colour(0x6D45D9).withAlphaComponent(0.20)
+    })
     /// Chips and round buttons on a card, and the text on them.
     static let chip = pair(0x36275F, 0xE9E2FB)
     static let chipText = pair(0xDDD3FA, 0x3C2A75)
@@ -82,7 +87,7 @@ struct SectionHeading: View {
     var body: some View {
         HStack(spacing: 8) {
             Capsule().fill(Brand.teal).frame(width: 16, height: 4)
-            Text(title).font(.headline)
+            Text(title).font(.cardTitle)
         }
     }
 }
