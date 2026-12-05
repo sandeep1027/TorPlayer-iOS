@@ -265,7 +265,7 @@ struct SearchView: View {
         // What was found is named by what it is: the newest, or an answer.
         var text = model.loading && model.total > 0
             ? "Searching \(model.answered)/\(model.total) sources…"
-            : model.submitted.isEmpty ? "Latest releases" : "\(model.results.count) results"
+            : model.submitted.isEmpty ? NSLocalizedString("Latest releases", comment: "") : "\(model.results.count) results"
         if model.failures > 0 { text += " · Sources offline: \(model.failures)" }
         return text
     }
