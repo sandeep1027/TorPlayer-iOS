@@ -613,6 +613,7 @@ private struct VLCPlayerView: View {
     @State private var brightness = Double(UIScreen.main.brightness)
     @State private var searchingSubtitles = false
     @State private var pickingSubtitle = false
+    @Environment(\.accessibilityReduceMotion) private var calm
 
     var body: some View {
         ZStack {
@@ -655,14 +656,20 @@ private struct VLCPlayerView: View {
                 .tint(Brand.violet)
             }
             if controls || model.failed {
-                VStack {
-                    top
-                    Spacer()
-                    bottom
+                ZStack {
+                    scrims
+                    if !model.failed && !(video.streaming != nil && model.waiting) { transport }
+                    VStack {
+                        top
+                        Spacer()
+                        bottom
+                    }
+                    .padding(Space.m)
                 }
-                .padding(12)
+                .transition(.opacity)
             }
         }
+        .animation(calm ? nil : .easeOut(duration: 0.2), value: controls)
         .foregroundStyle(.white)
         .onChange(of: phase) { now in
             if now == .background { model.enterBackground() }
@@ -723,9 +730,9 @@ private struct VLCPlayerView: View {
         HStack(spacing: 12) {
             CloseButton(close: close)
             Text(video.title)
-                .font(.footnote)
+                .font(.cardTitle)
                 .lineLimit(1)
-                .shadow(color: .black, radius: 2)
+                .shadow(color: .black.opacity(0.6), radius: 3)
             Spacer()
             TurnButton()
             moreMenu
@@ -813,20 +820,39 @@ private struct VLCPlayerView: View {
         }
     }
 
-    private var bottom: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 40) {
-                control("gobackward.10", "Back 10 seconds") { model.skip(-10) }
-                control(model.playing ? "pause.fill" : "play.fill", model.playing ? "Pause" : "Play") {
-                    model.toggle()
-                }
-                control("goforward.10", "Forward 10 seconds") { model.skip(10) }
-                if let next = video.next {
-                    control("forward.end.fill", "Next episode", action: next)
-                }
+    /// Soft shading, so that the controls read on any picture.
+    private var scrims: some View {
+        VStack(spacing: 0) {
+            LinearGradient(colors: [.black.opacity(0.65), .clear], startPoint: .top, endPoint: .bottom)
+                .frame(height: 140)
+            Spacer()
+            LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom)
+                .frame(height: 160)
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+    }
+
+    /// The main controls sit in the middle, under the thumbs.
+    private var transport: some View {
+        HStack(spacing: 32) {
+            control("gobackward.10", "Back 10 seconds") { model.skip(-10) }
+            control(
+                model.playing ? "pause.fill" : "play.fill", model.playing ? "Pause" : "Play",
+                size: 76, filled: true
+            ) {
+                Haptics.tap()
+                model.toggle()
             }
-            HStack(spacing: 8) {
+            control("goforward.10", "Forward 10 seconds") { model.skip(10) }
+        }
+    }
+
+    private var bottom: some View {
+        VStack(spacing: Space.s) {
+            HStack(spacing: Space.m) {
                 Text(clock(dragging ?? model.seconds))
+                    .frame(minWidth: 48, alignment: .leading)
                 Slider(
                     value: Binding(
                         get: { min(dragging ?? model.seconds, max(model.length, 1)) },
@@ -842,19 +868,33 @@ private struct VLCPlayerView: View {
                 )
                 .tint(Brand.violet)
                 .disabled(model.length <= 0)
-                Text(clock(model.length))
+                Text("-" + clock(max(model.length - (dragging ?? model.seconds), 0)))
+                    .frame(minWidth: 52, alignment: .trailing)
             }
-            .font(.footnote.monospacedDigit())
+            .font(.meta.monospacedDigit())
+            if let next = video.next {
+                HStack {
+                    Spacer()
+                    Button(action: next) {
+                        Chip(text: "Next episode", icon: "forward.end.fill")
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
         }
-        .padding(12)
-        .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 16))
+        .padding(.horizontal, Space.s)
     }
 
-    private func control(_ icon: String, _ label: String, action: @escaping () -> Void) -> some View {
+    private func control(
+        _ icon: String, _ label: String, size: CGFloat = 56, filled: Bool = false,
+        action: @escaping () -> Void
+    ) -> some View {
         Button(action: action) {
             Image(systemName: icon)
-                .font(.title)
-                .frame(width: 52, height: 44)
+                .font(.system(size: size * 0.42, weight: .semibold))
+                .foregroundStyle(filled ? Brand.onViolet : Color.white)
+                .frame(width: size, height: size)
+                .background(filled ? Brand.violet : Color.black.opacity(0.35), in: Circle())
         }
         .accessibilityLabel(label)
     }
