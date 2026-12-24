@@ -471,6 +471,11 @@ final class VLCModel: ObservableObject {
         rate = value
     }
 
+    /// A speed for as long as a finger is held; nil goes back to the chosen one.
+    func holdRate(_ value: Float?) {
+        player.rate = value ?? rate
+    }
+
     private func remember(_ kind: String, _ name: String?) {
         guard let name else { return }
         var kept = UserDefaults.standard.dictionary(forKey: memory) as? [String: String] ?? [:]
@@ -614,6 +619,10 @@ private struct VLCPlayerView: View {
     @State private var searchingSubtitles = false
     @State private var pickingSubtitle = false
     @Environment(\.accessibilityReduceMotion) private var calm
+    /// How far a held finger has slid sideways; nil when none is held.
+    @GestureState private var held: CGFloat?
+    @State private var holdSpeed: Float?
+    @State private var released = Date.distantPast
 
     var body: some View {
         ZStack {
@@ -642,6 +651,7 @@ private struct VLCPlayerView: View {
                     .padding(.top, 70)
                     .allowsHitTesting(false)
             }
+            if let holdSpeed { speedNote(holdSpeed) }
             if model.failed {
                 Text("This file cannot be played.")
                     .padding()
@@ -670,6 +680,7 @@ private struct VLCPlayerView: View {
             }
         }
         .animation(calm ? nil : .easeOut(duration: 0.2), value: controls)
+        .onChange(of: held) { hold($0) }
         .foregroundStyle(.white)
         .onChange(of: phase) { now in
             if now == .background { model.enterBackground() }
@@ -695,11 +706,58 @@ private struct VLCPlayerView: View {
         }
     }
 
+    private func speedNote(_ speed: Float) -> some View {
+        VStack(spacing: Space.s) {
+            Label("\(speed.formatted())x", systemImage: "forward.fill")
+                .padding(12)
+                .background(.black.opacity(0.7), in: Capsule())
+            Text("Swipe sideways to change speed")
+                .font(.meta)
+                .shadow(color: .black.opacity(0.6), radius: 3)
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+        .padding(.top, 70)
+        .allowsHitTesting(false)
+    }
+
+    /// Holding plays at twice the speed, and sliding sideways then changes it.
+    private func hold(_ slide: CGFloat?) {
+        guard let slide else {
+            if holdSpeed != nil {
+                holdSpeed = nil
+                released = Date()
+                model.holdRate(nil)
+            }
+            return
+        }
+        guard holdSpeed != nil || model.playing else { return }
+        // Half the width either way covers 0.75x to 3x, in tenths.
+        let share = Float(slide / max(UIScreen.main.bounds.width, 1))
+        let speed = min(max(((2 + share * 2.5) * 10).rounded() / 10, 0.5), 3)
+        if speed != holdSpeed {
+            if holdSpeed == nil { Haptics.select() }
+            holdSpeed = speed
+            model.holdRate(speed)
+        }
+    }
+
     private func touchArea(_ seconds: Int32) -> some View {
         Color.clear
             .contentShape(Rectangle())
             .onTapGesture(count: 2) { model.skip(seconds) }
-            .onTapGesture { controls.toggle() }
+            .onTapGesture {
+                // Lifting a held finger is not a tap.
+                if Date().timeIntervalSince(released) > 0.3 { controls.toggle() }
+            }
+            .simultaneousGesture(
+                LongPressGesture(minimumDuration: 0.5)
+                    .sequenced(before: DragGesture(minimumDistance: 0))
+                    .updating($held) { value, state, _ in
+                        if case .second(true, let drag) = value {
+                            state = drag?.translation.width ?? 0
+                        }
+                    }
+            )
             .gesture(
                 DragGesture(minimumDistance: 24)
                     .onChanged { drag in swipe(drag, volumeSide: seconds > 0) }
@@ -711,6 +769,8 @@ private struct VLCPlayerView: View {
     }
 
     private func swipe(_ drag: DragGesture.Value, volumeSide: Bool) {
+        // A held finger is choosing the speed.
+        guard holdSpeed == nil else { return }
         if swipeStart == nil {
             // Sideways swipes are left alone.
             guard abs(drag.translation.height) > abs(drag.translation.width) else { return }
@@ -868,6 +928,7 @@ private struct VLCPlayerView: View {
                 )
                 .tint(Brand.violet)
                 .disabled(model.length <= 0)
+                .overlay { thumbTime }
                 Text("-" + clock(max(model.length - (dragging ?? model.seconds), 0)))
                     .frame(minWidth: 52, alignment: .trailing)
             }
@@ -885,16 +946,40 @@ private struct VLCPlayerView: View {
         .padding(.horizontal, Space.s)
     }
 
+    /// The time being dragged to, just above the thumb.
+    private var thumbTime: some View {
+        GeometryReader { bar in
+            if let dragging {
+                // The thumb, about 28 points wide, stays inside the bar.
+                let share = CGFloat(dragging / max(model.length, 1))
+                let thumb = 14 + (bar.size.width - 28) * share
+                Text(clock(dragging))
+                    .font(.cardTitle.monospacedDigit())
+                    .fixedSize()
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, Space.s)
+                    .background(.black.opacity(0.85), in: Capsule())
+                    .position(x: min(max(thumb, 32), bar.size.width - 32), y: -24)
+                    .transition(.scale.combined(with: .opacity))
+            }
+        }
+        .animation(calm ? nil : .spring(response: 0.25, dampingFraction: 0.7), value: dragging != nil)
+        .allowsHitTesting(false)
+    }
+
     private func control(
         _ icon: String, _ label: String, size: CGFloat = 56, filled: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             Image(systemName: icon)
+                .id(icon)
+                .transition(.scale.combined(with: .opacity))
                 .font(.system(size: size * 0.42, weight: .semibold))
                 .foregroundStyle(filled ? Brand.onViolet : Color.white)
                 .frame(width: size, height: size)
                 .background(filled ? Brand.violet : Color.black.opacity(0.35), in: Circle())
+                .animation(calm ? nil : .spring(response: 0.25, dampingFraction: 0.7), value: icon)
         }
         .accessibilityLabel(label)
     }
